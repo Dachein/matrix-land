@@ -78,7 +78,7 @@ node packages/installer/src/cli.mjs claim-token <实例标识>
 
 ## 隔离验证（开发分支能力）
 
-默认配置为 `"verification": {"mode":"disabled"}`。保存验收用例和候选包不启动代码；隔离运行需要明确启用。当前开发分支已接入后端与安装配置，Portal 操作页面和托管环境验收仍在推进，尚未发布到试用实例。
+默认配置为 `"verification": {"mode":"disabled"}`。在 Portal 的改进事项中可准备用例、保存候选包并查看历史验证结果。确认新用例或发起验证前需显式启用隔离运行。确认用例和保存候选包本身不会执行代码。Portal 流程已完成本地验收，托管环境的隔离运行仍待验收。
 
 启用配置为 `"verification": {"mode":"worker_isolate","paidUsageAcknowledged":true}`。安装计划会选入 MCP 服务，只在正式 MCP Worker 上绑定 `VERIFICATION_LOADER`；staging 不绑定加载器并关闭执行开关。此功能不依赖模型或 Mate Runtime，也不会给候选代码数据库、凭据或宿主网络权限。
 

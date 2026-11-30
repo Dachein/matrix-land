@@ -8,11 +8,16 @@ import {useWorkspaceModules} from '../../../../src/portal/brand/PlatformBrandPro
 import {deliveriesClient as api} from '../../../../src/portal/improvements/deliveries';
 import {ImprovementError} from '../../../../src/portal/improvements/api';
 import {deliveryReportSchema,type DeliveryDecision,type DeliveryReport,type DeliveryView} from '../../../../src/shared/improvementDelivery';
+import type {VerificationReceipt} from '../../../../src/shared/improvementVerification';
+import {useVerificationI18n} from '../../../../src/portal/i18n/useVerificationI18n';
+import {canAcceptDelivery} from '../../../../src/portal/improvements/deliveryReview';
+import {VerificationResultView} from './ImprovementVerifications';
 
 const initialReport = (): DeliveryReport => ({summary:'',checks:[{criterion:'',outcome:'not_run',evidence:''}],artifacts:[]});
-export function ImprovementDeliveries({signalId,readOnly,suggestedRun}:{signalId:string;readOnly:boolean;suggestedRun?:DeliveryReport['run']}) {
+export function ImprovementDeliveries({signalId,readOnly,suggestedRun,suggestedVerification,verificationRevision=0}:{signalId:string;readOnly:boolean;suggestedRun?:DeliveryReport['run'];suggestedVerification?:VerificationReceipt;verificationRevision?:number}) {
   const {t,locale} = useDeliveryI18n();
   const {t:executionText}=useExecutionI18n();
+  const {t:verificationText}=useVerificationI18n();
   const runtimeEnabled=useWorkspaceModules().includes('mate');
   const [view,setView] = useState<DeliveryView>(), [revision,setRevision] = useState(0);
   const [query,setQuery] = useState<{before?:number;delivery?:string}>({});
@@ -26,7 +31,7 @@ export function ImprovementDeliveries({signalId,readOnly,suggestedRun}:{signalId
       .catch(e=>{if(!controller.signal.aborted){setError(e);setView(undefined);}})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
-  },[signalId,revision,query]);
+  },[signalId,revision,query,verificationRevision]);
   function retryKey(payload:string) {
     if(attempt.current?.payload!==payload)attempt.current={payload,key:crypto.randomUUID()};
     return attempt.current.key;
@@ -52,7 +57,7 @@ export function ImprovementDeliveries({signalId,readOnly,suggestedRun}:{signalId
   const selected=view?.delivery;
   const current=selected?.id===view?.currentDeliveryId;
   const canSubmit=view&&['draft','rejected','reopened'].includes(view.state);
-  const canAccept=selected?.report.checks.every(check=>check.outcome==='passed') && selected.runAvailable && (!selected.report.run||selected.run?.status==='completed');
+  const canAccept=canAcceptDelivery(view);
   const updateCheck=(index:number,change:Partial<DeliveryReport['checks'][number]>)=>setReport({...report,checks:report.checks.map((check,i)=>i===index?{...check,...change}:check)});
   const updateArtifact=(index:number,change:Partial<DeliveryReport['artifacts'][number]>)=>setReport({...report,artifacts:report.artifacts.map((artifact,i)=>i===index?{...artifact,...change}:artifact)});
   return <section className="improvement-deliveries" aria-label={t('title')}>
@@ -61,11 +66,13 @@ export function ImprovementDeliveries({signalId,readOnly,suggestedRun}:{signalId
     {loading&&<FeedbackNotice tone="loading">{t('loading')}</FeedbackNotice>}
     {error!==undefined&&<FeedbackNotice tone="error">{t(error instanceof ImprovementError&&error.status===409?'conflict':error instanceof ImprovementError&&error.status===404?'missing':'error')}</FeedbackNotice>}
     {view&&<><p><strong>{t(view.state)}</strong> · #{view.revision}</p>
+      {view.verificationRequired&&<FeedbackNotice tone="info">{verificationText('deliveryRequired')}</FeedbackNotice>}
       {selected&&!current&&<FeedbackNotice tone="info">{t('historical')}</FeedbackNotice>}
       {selected&&<article className="improvement-delivery-report"><h4>{selected.report.summary}</h4><p>{t('actor')}: {t(selected.actorKind==='mcp'?'mcp':selected.actorKind==='runtime'?'runtime':'portal')}</p><p>{t('claims')}</p>
         <ol>{selected.report.checks.map((check,index)=><li key={index}><strong>{check.criterion} · {t(check.outcome)}</strong><p className="improvement-copy">{check.evidence}</p></li>)}</ol>
         {!!selected.report.artifacts.length&&<><h4>{t('artifacts')}</h4><ul>{selected.report.artifacts.map((artifact,index)=><li key={index}><a href={artifact.url} target="_blank" rel="noopener noreferrer">{artifact.label}</a>{artifact.revision&&<> · <code>{artifact.revision}</code></>}</li>)}</ul></>}
         {selected.report.run&&<><p>{t('runNote')}</p>{selected.runAvailable?<p>{t('runStatus')}: {selected.run?.status} · <code>{selected.report.run.runId}</code></p>:<FeedbackNotice tone="error">{t('runUnavailable')}</FeedbackNotice>}</>}
+        {selected.report.verification?<><h4>{verificationText('deliveryProof')}</h4>{selected.verificationAvailable&&selected.verification?<VerificationResultView receipt={selected.verification} current={selected.verificationCurrent===true}/>:<FeedbackNotice tone="error">{verificationText('deliveryUnavailable')}</FeedbackNotice>}</>:<p>{verificationText('manual')}</p>}
       </article>}
       {!readOnly&&!view.readOnly&&current&&['submitted','accepted'].includes(view.state)&&<div className="improvement-form">
         <FormField label={t('reason')} required><TextArea value={reason} onChange={e=>setReason(e.target.value)} maxLength={2000} disabled={disabled}/></FormField>
@@ -77,9 +84,11 @@ export function ImprovementDeliveries({signalId,readOnly,suggestedRun}:{signalId
       </div>}
       {!editing&&canSubmit&&!readOnly&&!view.readOnly&&<Button disabled={disabled} onClick={()=>setEditing(true)}>{t('new')}</Button>}
       {suggestedRun&&runtimeEnabled&&canSubmit&&!readOnly&&!view.readOnly&&<div><p>{executionText('suggestedHelp')}</p><p><code>{suggestedRun.runId}</code></p><Button disabled={disabled} onClick={()=>{setReport(current=>({...current,run:suggestedRun}));setEditing(true);}}>{executionText('useSuggested')}</Button></div>}
+      {suggestedVerification&&canSubmit&&!readOnly&&!view.readOnly&&<div><p>{verificationText('suggested')}</p><p><code>{suggestedVerification.candidate.sha256}</code></p><Button disabled={disabled} onClick={()=>{setReport(current=>({...current,verification:{requestId:suggestedVerification.requestId,candidateSha256:suggestedVerification.candidate.sha256}}));setEditing(true);}}>{verificationText('attach')}</Button></div>}
     </>}
     {editing&&<form className="improvement-form" onSubmit={(e:FormEvent)=>{e.preventDefault();void mutate();}}>
       <h4>{t('new')}</h4><p>{t('claims')}</p>
+      {report.verification&&<div><p>{verificationText('reference')}: <code>{report.verification.requestId}</code></p><p>{verificationText('digest')}: <code>{report.verification.candidateSha256}</code></p><Button disabled={disabled} onClick={()=>setReport({...report,verification:undefined})}>{verificationText('removeProof')}</Button></div>}
       <FormField label={t('summary')} required><TextArea value={report.summary} disabled={disabled} maxLength={4000} onChange={e=>setReport({...report,summary:e.target.value})}/></FormField>
       {report.checks.map((check,index)=><fieldset key={index} disabled={disabled}><legend>{t('criterion')} {index+1}</legend>
         <FormField label={t('criterion')} required><TextInput value={check.criterion} maxLength={500} onChange={e=>updateCheck(index,{criterion:e.target.value})}/></FormField>

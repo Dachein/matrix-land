@@ -43,6 +43,17 @@ export type VerificationReceipt={
  result:VerificationResult|null;finishedAt:string|null;expiresAt:string;
  suite:{id:string;revision:number;sha256:string};candidate:{id:string;sha256:string};
 };
+export type VerificationSuiteSummary={id:string;revision:number;sha256:string;createdAt:string};
+export type VerificationCandidateSummary={id:string;summary:string;sha256:string;actorKind:string;createdAt:string};
+export type VerificationSuiteArtifact=VerificationSuiteSummary&{suite:VerificationSuite};
+export type VerificationCandidateArtifact=VerificationCandidateSummary&{candidate:VerificationCandidate};
+export type VerificationRequestSummary={id:string;suiteId:string;candidateId:string;createdAt:string;expiresAt:string;outcome:'passed'|'failed'|null;finishedAt:string|null;attempts:number|null;leaseUntil:string|null};
+export type VerificationPanel={
+ enabled:boolean;readOnly:boolean;currentSuite:VerificationSuiteArtifact|null;
+ suites:VerificationSuiteSummary[];suiteBefore:number|null;
+ candidates:VerificationCandidateSummary[];candidateBefore:string|null;
+ requests:VerificationRequestSummary[];before:string|null;
+};
 
 /** Stable across JSON key ordering, without evaluating candidate-owned objects. */
 export function canonicalVerificationJson(value:VerificationJson):string{

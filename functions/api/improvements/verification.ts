@@ -46,7 +46,9 @@ export function createImprovementVerificationApi(deps:{
    const serialized=serialize(input),hash=await verificationDigest(input.suite);
    const previous=await db.prepare(`SELECT ${suiteProjection},task_id AS taskId FROM improvement_verification_suites WHERE author_user_id=? AND request_key=?`).bind(user.id,key).first<SuiteRow&{taskId:string}>();
    if(previous){if(previous.taskId!==task.id||previous.inputJson!==serialized)throw new HttpError(409,'idempotency_key_conflict');return{suite:summary(previous),replayed:true};}
-   writable(task);const artifactId=crypto.randomUUID(),now=new Date().toISOString();
+   writable(task);
+   if(!deps.enabled?.(context))throw new HttpError(503,'verification_not_configured');
+   const artifactId=crypto.randomUUID(),now=new Date().toISOString();
    await db.prepare(`INSERT INTO improvement_verification_suites(id,task_id,signal_id,author_user_id,revision,request_key,input_json,sha256,created_at)
     SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM improvement_merges WHERE source_signal_id=?)
     AND COALESCE((SELECT max(revision) FROM improvement_verification_suites WHERE task_id=?),0)=?

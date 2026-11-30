@@ -27,3 +27,11 @@
 .improvement-automatic { margin-block: 24px 32px; padding-block: 16px; border-block: 1px solid var(--portal-line); }
 .improvement-automatic > summary { cursor: pointer; font-weight: 600; }
 .improvement-automatic > .improvement-form { margin-top: 20px; }
+.improvement-verification { overflow-wrap: anywhere; }
+.improvement-verification .improvement-form { margin-block: 24px; }
+.improvement-verification fieldset { display: grid; gap: 16px; border: 1px solid var(--portal-line); padding: 16px; min-width: 0; }
+.improvement-verification details { margin-block: 16px; }
+.improvement-verification summary, .improvement-verification-result summary { cursor: pointer; }
+.improvement-verification pre, .improvement-verification-result pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; padding: 12px; background: var(--portal-paper-soft); }
+.improvement-verification-result { margin-block: 20px; padding: 16px; border-inline-start: 2px solid var(--portal-line); overflow-wrap: anywhere; }
+.improvement-verification-result li { margin-block: 12px; }

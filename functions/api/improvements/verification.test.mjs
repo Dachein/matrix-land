@@ -52,12 +52,14 @@ test('anonymous, foreign and inactive owners cannot read artifacts, reserve or r
  await assert.rejects(()=>f.api.read(f.ctx(),f.signal.id),{status:404});
 });
 
-test('Agents may submit candidates but cannot approve tests or execution; disabled runner reserves nothing',async t=>{
+test('Agents cannot approve cases or execution, and a disabled runner cannot impose new cases',async t=>{
  const f=await fixture(t),agent=createImprovementVerificationApi({...f.deps,intake:{kind:'mcp',context:{clientId:'test-client'}}});
  const c=await agent.submitCandidate(f.ctx({candidate:candidate()}),f.signal.id);assert.equal(c.candidate.actorKind,'mcp');
  await assert.rejects(()=>agent.publishSuite(f.ctx({baseRevision:0,suite:suite(),confirmed:true}),f.signal.id),{status:403});
  const s=await f.publish();await assert.rejects(()=>agent.reserve(f.ctx({suiteId:s.suite.id,candidateId:c.candidate.id,confirmed:true}),f.signal.id),{status:403});
  const disabled=createImprovementVerificationApi({resolveCurrentUser:f.deps.resolveCurrentUser});
+ await assert.rejects(()=>disabled.publishSuite(f.ctx({baseRevision:1,suite:suite(3),confirmed:true}),f.signal.id),{status:503,message:'verification_not_configured'});
+ assert.equal((await disabled.read(f.ctx(),f.signal.id)).currentSuite.revision,1);
  await assert.rejects(()=>disabled.reserve(f.ctx({suiteId:s.suite.id,candidateId:c.candidate.id,confirmed:true}),f.signal.id),{status:503});
  assert.equal(f.sql.prepare('SELECT count(*) n FROM improvement_verification_requests').get().n,0);
 });

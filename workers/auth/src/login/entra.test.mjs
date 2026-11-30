@@ -186,3 +186,62 @@ test('identity lifecycle rejects malformed inputs and forged actor fields withou
  assert.equal((await x.change(false,0,{headers:{'content-type':'text/plain'}})).status,415);
  assert.equal((await x.manage({method:'DELETE'})).status,405);assert.equal(x.eventCount(),0);
 });
+
+test('uninstalling active Entra requires email proof and revokes pending state atomically',async t=>{
+ const x=await lifecycleSetup(t),pending=await x.start(),withoutProof=await x.cookie();
+ const change=(operation,baseRevision,session=x.freshCookie)=>x.manage({
+  session,body:{operation,baseRevision,pluginVersion:'0.1.0',reason:'Synthetic registration change'},
+  headers:{'idempotency-key':'registration-key-'+baseRevision}
+ });
+ const before=await(await x.manage({session:withoutProof})).json();
+ assert.equal(before.plugin.lifecycleActions.canRemove,false);
+ assert.equal(await errorCode(await change('remove',0,withoutProof)),'entra_recent_email_login_required');
+ assert.equal(x.eventCount(),0);
+ x.db.exec("CREATE TRIGGER fail_remove_state BEFORE DELETE ON auth_oauth_states BEGIN SELECT RAISE(ABORT,'synthetic-storage-failure'); END");
+ assert.equal((await change('remove',0)).status,500);assert.equal(x.eventCount(),0);
+ assert.equal(x.db.prepare('SELECT COUNT(*) AS n FROM auth_oauth_states').get().n,1);
+ x.db.exec('DROP TRIGGER fail_remove_state');
+ const removed=await(await change('remove',0)).json();
+ assert.equal(removed.lifecycle.installed,false);assert.equal(removed.lifecycle.enabled,false);
+ assert.equal(removed.events[0].operation,'remove');assert.equal(removed.plugin.lifecycleActions.canInstall,true);
+ assert.equal(loginError(await worker.fetch(pending.callback(),x.env)),'oauth_state_expired_or_consumed');
+ assert.equal((await worker.fetch(x.request('/auth/entra/start'),x.env)).status,403);
+ assert.equal(x.f.calls.length,0);
+ assert.equal((await(await worker.fetch(x.request('/auth/session',withoutProof),x.env)).json()).authenticated,true);
+ assert.equal(x.db.prepare("SELECT provider_subject FROM auth_users WHERE id='owner'").get().provider_subject,tenantId+':'+objectId);
+ assert.equal(await errorCode(await x.change(true,1)),'admin_plugin_not_installed');
+ const installed=await(await change('install',1,withoutProof)).json();
+ assert.equal(installed.lifecycle.installed,true);assert.equal(installed.lifecycle.enabled,false);
+ assert.equal(installed.events[0].operation,'install');
+ assert.equal((await x.change(true,2)).status,200);
+ await x.start();
+ const duplicate=await(await change('remove',0,withoutProof)).json();
+ assert.equal(duplicate.replayed,true);assert.equal(duplicate.lifecycle.enabled,true);
+ assert.equal(x.db.prepare('SELECT COUNT(*) AS n FROM auth_oauth_states').get().n,1);
+});
+
+test('unconfigured Entra can be uninstalled and reinstalled with a current administrator session',async t=>{
+ const x=await lifecycleSetup(t),session=await x.cookie();
+ delete x.env.ENTRA_CLIENT_SECRET;
+ delete x.env.AUTH_EMAIL;
+ const change=(operation,baseRevision)=>x.manage({
+  session,body:{operation,baseRevision,pluginVersion:'0.1.0',reason:'Synthetic registration change'},
+  headers:{'idempotency-key':'registration-key-'+baseRevision}
+ });
+ assert.equal((await(await x.manage({session})).json()).plugin.lifecycleActions.canRemove,true);
+ assert.equal((await change('remove',0)).status,200);
+ assert.equal((await change('install',1)).status,200);
+ assert.equal(await errorCode(await x.change(true,2,{session})),'admin_plugin_dependencies_missing');
+ assert.equal(x.eventCount(),2);
+});
+
+test('registration migration treats pre-existing Entra history as installed',t=>{
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+ db.exec(readFileSync(new URL('../../../../schemas/auth/0003_entra_plugin_lifecycle.sql',import.meta.url),'utf8'));
+ db.prepare('INSERT INTO auth_identity_plugin_events VALUES(?,?,?,?,?,?,?,?,?)')
+  .run('legacy-event',1,0,'0.1.0',0,'owner','legacy-key','Historical disable','2026-11-01T00:00:00Z');
+ db.exec(readFileSync(new URL('../../../../schemas/auth/0004_entra_plugin_registration.sql',import.meta.url),'utf8'));
+ const row=db.prepare('SELECT installed,enabled,operation FROM auth_identity_plugin_events').get();
+ assert.deepEqual({...row},{installed:1,enabled:0,operation:'toggle'});
+ assert.throws(()=>db.exec('UPDATE auth_identity_plugin_events SET installed=0'),/immutable/);
+});

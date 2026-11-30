@@ -1,3 +1,5 @@
+import { parseObjectRef } from '../../../../src/shared/dataMap.ts';
+
 export type PortalLandingSection = "home" | "discussions";
 export type PortalKnowledgeSection = "my" | "services" | "recent";
 export type PortalAdminSection = "tokens" | "allocations" | "usage";
@@ -14,7 +16,7 @@ export type PortalRoute =
   | { page: "model-status" }
   | { page: "studio" }
   | { page: "improvements"; signalId?: string; candidateId?: string }
-  | { page: "data-map" }
+  | { page: "data-map"; ref?: string }
   | { page: "mate"; mateId?: string; conversationId?: string; artifactId?: string }
   | { page: "knowledge"; section: PortalKnowledgeSection }
   | { page: "connections" }
@@ -55,10 +57,16 @@ export function parsePortalRoute(location: string): PortalRoute {
   const resource = path.match(/^\/catalog\/(apps|skills)\/([^/]+)$/);
   if (resource && coordinate(resource[2])) return resource[1] === "apps"
     ? { page: "app", appId: coordinate(resource[2])! } : { page: "skill", skillId: coordinate(resource[2])! };
-  if (path === "/data-map") return { page: "data-map" };
+  if (path === "/data-map") {
+    const ref = query.get("ref");
+    if (ref && ref.length <= 600 && query.getAll("ref").length === 1) {
+      try { parseObjectRef(ref); return { page: "data-map", ref }; } catch { /* Open the map without a selection. */ }
+    }
+    return { page: "data-map" };
+  }
   if (path === "/improvements") return { page: "improvements" };
-  const candidate = path.match(/^\/improvements\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/candidates\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/);
-  if (candidate) return { page: "improvements", signalId: candidate[1]!, candidateId: candidate[2]! };
+  const improvement = path.match(/^\/improvements\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\/candidates\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/);
+  if (improvement) return { page: "improvements", signalId: improvement[1]!, ...(improvement[2] ? { candidateId: improvement[2] } : {}) };
   if (path === "/studio") return { page: "studio" };
   if (path === "/models") return { page: "models" };
   if (path === "/models/status") return { page: "model-status" };
@@ -103,9 +111,9 @@ export function portalRoutePath(route: PortalRoute): string {
     case "skill": return `/catalog/skills/${encodeURIComponent(route.skillId)}`;
     case "models": return "/models";
     case "model-status": return "/models/status";
-    case "data-map": return "/data-map";
-    case "improvements": return route.signalId && route.candidateId
-      ? `/improvements/${encodeURIComponent(route.signalId)}/candidates/${encodeURIComponent(route.candidateId)}`
+    case "data-map": return route.ref ? `/data-map?${new URLSearchParams({ref: route.ref})}` : "/data-map";
+    case "improvements": return route.signalId
+      ? `/improvements/${encodeURIComponent(route.signalId)}${route.candidateId ? `/candidates/${encodeURIComponent(route.candidateId)}` : ''}`
       : "/improvements";
     case "studio": return "/studio";
     case "connections": return "/connections";

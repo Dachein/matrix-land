@@ -5,14 +5,16 @@ import {workspaceModulesFromEnv} from '../../../src/shared/workspaceModules.ts';
 import {createOntologyMapSource} from './ontology.ts';
 import type {OntologyDefinition} from '../../../src/shared/ontology.ts';
 import {readOntologyDependents} from '../ontology/dependents.ts';
+import {createReleaseObservationMapSource} from './releaseObservations.ts';
 
 type Row=Record<string,unknown>;
-type Deps={resolveCurrentUser(context:PagesContext):Promise<{id:string}>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean};
+type Deps<User extends {id:string}>={resolveCurrentUser(context:PagesContext):Promise<User>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean;readRelease?(context:PagesContext,user:User,appId:string,deploymentId:string):Promise<unknown>};
 const str=(value:unknown)=>typeof value==='string'?value:'';
 function rows(value:unknown):Row[]{if(!Array.isArray(value)||value.some(v=>!v||typeof v!=='object'||Array.isArray(v)))throw new HttpError(502,'data_map_source_invalid');return value;}
 function row(value:unknown):Row {if(!value||typeof value!=='object'||Array.isArray(value))throw new HttpError(502,'data_map_source_invalid');return value as Row;}
 function ref(value:string){try{return parseObjectRef(value);}catch{throw new HttpError(400,'invalid_object_reference');}}
-export function createDataMapApi(deps:Deps){
+export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
+ const {readRelease}=deps;
  function requireModule(context:PagesContext,kind:string){if(kind.startsWith('ontology_')&&deps.allowOntology===false)throw new HttpError(403,'ontology_metadata_scope_required');const needed=kind==='run'?'mate':['app','agent','app_version','agent_version','ontology_model','ontology_version'].includes(kind)?'studio':undefined;if(needed&&!workspaceModulesFromEnv(context.env).includes(needed))throw new HttpError(404,'data_map_module_disabled');}
  const ontology=(userId:string)=>createOntologyMapSource((context,reference)=>read(context,userId,reference));
  function project(reference:ObjectRef,value:Row):MapObject{
@@ -68,7 +70,12 @@ export function createDataMapApi(deps:Deps){
    return{schemaVersion:1,objects,nextCursor:payload.nextCursor?prefix+payload.nextCursor:null};
   },
   async detail(context:PagesContext,value:string):Promise<MapDetail>{
-   const user=await deps.resolveCurrentUser(context),reference=ref(value),{node,raw}=await read(context,user.id,reference);
+   const user=await deps.resolveCurrentUser(context),reference=ref(value);
+   const observationSource=readRelease&&workspaceModulesFromEnv(context.env).includes('studio')
+    ?createReleaseObservationMapSource((ctx,appId,id)=>readRelease(ctx,user,appId,id)):undefined;
+   if(reference.kind==='release_observation'&&!observationSource)throw new HttpError(readRelease?404:403,'data_map_release_observation_unavailable');
+   const observation=reference.kind==='release_observation'?await observationSource!.read(context,user.id,reference.id):undefined;
+   const {node,raw}=observation?{node:observation.node,raw:{} as Row}:await read(context,user.id,reference);
    const result:MapDetail={schemaVersion:1,object:node,neighbors:[],edges:[],incomplete:false};
    const db=requireDb(context.env.DB);
    function connect(neighbor:MapObject,kind:MapDetail['edges'][number]['kind'],reverse=false){
@@ -81,7 +88,11 @@ export function createDataMapApi(deps:Deps){
     try{if(objectRef(target)===node.ref)return;const {node:neighbor}=await read(context,user.id,target);connect(neighbor,kind,reverse);}
     catch(error){if(error instanceof HttpError&&[400,403,404].includes(error.status))return;result.incomplete=true;}
    }
-   if(reference.kind==='ontology_model'){
+   if(observation){
+    await link({kind:'feedback',id:observation.signalId},'has_observation',true);
+    await link({kind:'task',id:observation.taskId},'has_observation',true);
+    await link(observation.releaseRef,'observes_release');
+   }else if(reference.kind==='ontology_model'){
     await link(parseObjectRef(str(raw.sourceAppRef)),'sourced_from');
     await link({kind:'ontology_version',parentId:reference.id,id:String(raw.currentVersion)},'current_version');
    }else if(reference.kind==='ontology_version'){
@@ -133,6 +144,13 @@ export function createDataMapApi(deps:Deps){
       if((kind==='app_version'&&version.appId!==reference.id)||(kind==='agent_version'&&version.mateId!==reference.id))throw new HttpError(502,'data_map_source_invalid');
       const neighbor=project({kind,id:str(version.id),parentId:reference.id},version);result.neighbors.push(neighbor);result.edges.push({from:neighbor.ref,to:node.ref,kind:'version_of'});
      }
+    }catch{result.incomplete=true;}
+   }
+   if(observationSource&&(reference.kind==='app_version'||reference.kind==='feedback'||reference.kind==='task')){
+    try{
+     const related=await observationSource.related(context,user.id,reference);
+     if(related.incomplete)result.incomplete=true;
+     for(const entry of related.nodes)connect(entry,reference.kind==='app_version'?'observes_release':'has_observation',reference.kind==='app_version');
     }catch{result.incomplete=true;}
    }
    return result;

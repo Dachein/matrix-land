@@ -1,5 +1,6 @@
 export const deliveryZhCN = {
  releaseTitle:"发布效果观察",
+ releaseMap:"在数据地图中查看",
  releaseHelp:"关联已验收的交付与已发布的 Apps 版本，并记录发布后的实际表现。",
  releaseNeedsAcceptance:"接受交付后可以记录效果。",
  releaseCheck:"核对已发布版本",

@@ -2,10 +2,11 @@ import { executionCoordinate, improvementExecutionInputSchema, type ImprovementE
 import type { PagesContext } from '../env.ts';
 import { HttpError, requireDb } from '../http.ts';
 import { runtimeAgent, runtimeTask } from '../mateRuntime/executionClient.ts';
+import {mateCollaborationSchema} from '../../../src/shared/mateCollaboration.ts';
 import { body, requestKey } from './service.ts';
 import { requireSourceModule } from './sources.ts';
 
-type RuntimeCall = (context:PagesContext,reference:{mateId:string;taskId?:string},action:'inspect'|'create'|'read'|'run'|'cancel',input?:{body?:Record<string,unknown>;key?:string})=>Promise<Record<string,unknown>>;
+type RuntimeCall = (context:PagesContext,reference:{mateId:string;taskId?:string},action:'inspect'|'create'|'read'|'run'|'cancel'|'collaboration',input?:{body?:Record<string,unknown>;key?:string})=>Promise<Record<string,unknown>>;
 type Dependencies = {resolveCurrentUser(context:PagesContext):Promise<{id:string}>;runtime:RuntimeCall};
 type Row = {id:string;signal_id:string;task_id:string;author_user_id:string;attempt:number;mate_id:string;release_id:string;input_json:string;instruction:string;request_key:string;created_at:string;runtime_task_id:string|null;terminal_status:string|null;settled_at:string|null};
 const projection='r.*,d.runtime_task_id,d.terminal_status,d.settled_at';
@@ -130,6 +131,14 @@ export function createImprovementExecutionsApi(deps:Dependencies) {
     return {execution:metadata((await row(db,task.id,value.id))!),task:current};
   }
   return {
+    async collaboration(context:PagesContext,id:string,executionId:string) {
+      const {db,task}=await owned(context,id);enabled(context);
+      const value=await row(db,task.id,executionId);
+      if(!value?.runtime_task_id)throw new HttpError(404,'execution_not_found');
+      const parsed=mateCollaborationSchema.safeParse(await deps.runtime(context,{mateId:value.mate_id,taskId:value.runtime_task_id},'collaboration'));
+      if(!parsed.success||parsed.data.requested.mateId!==value.mate_id||parsed.data.requested.taskId!==value.runtime_task_id)throw new HttpError(502,'execution_runtime_invalid');
+      return parsed.data;
+    },
     async inspect(context:PagesContext,id:string,mateId:string) {await owned(context,id);return inspect(context,mateId);},
     async submit(context:PagesContext,id:string) {
       const {user,db,task}=await owned(context,id);enabled(context);

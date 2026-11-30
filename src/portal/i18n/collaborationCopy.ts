@@ -1,0 +1,6 @@
+export const collaborationZh={
+ title:'Agent 协作关系',help:'查看当前有权访问的协调任务与执行任务。结果是交付证据，不代表已通过人工验收。',refresh:'刷新协作状态',loading:'正在核验权限与任务状态…',error:'无法读取协作关系，旧结果已清除。请重试。',unavailable:'部分关联任务当前不可访问，已隐藏其结果。',sharedBudget:'共享调用预算',models:'模型',tools:'工具',coordinator:'协调 Agent',worker:'执行 Agent',release:'固定版本',task:'任务',evidence:'查看交付证据',empty:'当前没有委派执行任务。',queued:'排队中',running:'执行中',waiting_for_input:'等待输入',waiting_for_approval:'等待审批',completed:'已完成',failed:'失败',cancelled:'已取消'
+} as const;
+export const collaborationEn:Record<keyof typeof collaborationZh,string>={
+ title:'Agent collaboration',help:'View coordinator and worker tasks you can currently access. Results are delivery evidence, not human acceptance.',refresh:'Refresh collaboration',loading:'Checking access and task status…',error:'Could not read collaboration. Previous results were cleared. Please retry.',unavailable:'Some related tasks are currently inaccessible; their results are hidden.',sharedBudget:'Shared call allowance',models:'Models',tools:'Tools',coordinator:'Coordinator',worker:'Worker',release:'Pinned release',task:'Task',evidence:'View delivery evidence',empty:'No delegated worker tasks yet.',queued:'Queued',running:'Running',waiting_for_input:'Waiting for input',waiting_for_approval:'Waiting for approval',completed:'Completed',failed:'Failed',cancelled:'Cancelled'
+};

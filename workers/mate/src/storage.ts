@@ -9,6 +9,7 @@ import { RuntimeHttpError, type RuntimeDefinition, type RuntimeMode, type Runtim
 import { ensureWorkThread, readWorkThread } from "./workThreads.ts";
 import { attachEmailThreadTask } from "./inboxStorage.ts";
 import { executionLimits, readTaskExecution } from "./taskExecutionBudget.ts";
+import {delegationClosureStatements, type DelegationOrigin} from './delegationScope.ts';
 
 const CHANNELS = new Set(["web", "sdk", "email", "mate_call", "schedule"]);
 
@@ -218,7 +219,7 @@ export async function createTask(
   principal: RuntimePrincipal,
   mode: RuntimeMode,
   input: Record<string, unknown>,
-  options: { allowInternalSchedule?: boolean; internalToolTask?: boolean; idempotencyId?: string; requestDigest?: string; replayOnly?: boolean } = {}
+  options: { allowInternalSchedule?: boolean; internalToolTask?: boolean; idempotencyId?: string; requestDigest?: string; replayOnly?: boolean; delegation?:DelegationOrigin } = {}
 ) {
   rejectCallerIdentityFields(input);
   if (options.idempotencyId) {
@@ -245,8 +246,13 @@ export async function createTask(
   assertChannelEnabled(definition.release.manifest as WorkspaceAgentRuntimeManifest, channel, options);
   const context = await normalizeHostContext(input.context, channel, mode) as Record<string, unknown>;
   delete context.executionLimits;
+  delete context.delegation;
   const limits = executionLimits(input.executionLimits);
   if (limits) context.executionLimits = limits;
+  if(options.delegation){
+    if(mode!=='live'||principal.callerKind!=='mate'||!limits||input.parentTaskId)throw new RuntimeHttpError(400,'task_delegation_invalid');
+    context.delegation=options.delegation;
+  }
   const selectedModel = isRecord(context.capabilitySelection) ? text(context.capabilitySelection.modelId) : "";
   if (selectedModel) {
     const policy = definition.release.manifest.modelPolicy;
@@ -277,6 +283,7 @@ export async function createTask(
     rootTaskId = parent.root_task_id;
     assertMateCallLimits(definition.release.manifest as WorkspaceAgentRuntimeManifest, parent, input);
   }
+  if(options.delegation)rootTaskId=options.delegation.taskId;
   const inboxChannel = ["email", "mate_call", "schedule"].includes(channel) && !options.internalToolTask;
   const scope = { mateId: definition.mate.id, userId: principal.userId, mode };
   const parentThread = parentTaskId ? (await readTaskRow(db, scope.mateId,scope.userId,mode,parentTaskId)).thread_id : undefined;
@@ -320,7 +327,11 @@ export async function createTask(
       INSERT INTO mate_tasks (
         mate_id, user_id, runtime_mode, id, session_id, conversation_id, parent_task_id, root_task_id,
         release_id, channel, status, instruction, context_json, created_at, updated_at, thread_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ${options.delegation ? `CASE WHEN EXISTS (
+        SELECT 1 FROM mate_tasks p WHERE p.mate_id=? AND p.user_id=? AND p.runtime_mode=? AND p.id=? AND p.active_run_id=? AND p.status='running'
+        AND ? > ? AND NOT EXISTS (SELECT 1 FROM mate_task_events e WHERE e.mate_id=p.mate_id AND e.user_id=p.user_id AND e.runtime_mode=p.runtime_mode AND e.task_id=p.id AND e.sequence=1 AND json_extract(e.payload_json,'$.delegation') IS NOT NULL)
+        AND (SELECT count(*) FROM mate_task_events e WHERE e.user_id=p.user_id AND e.runtime_mode=p.runtime_mode AND e.sequence=1 AND json_extract(e.payload_json,'$.delegation.mateId')=p.mate_id AND json_extract(e.payload_json,'$.delegation.taskId')=p.id) < ?
+      ) THEN ? ELSE NULL END` : '?'}, ?, ?, 'queued', ?, ?, ?, ?, ?)
     `).bind(
       definition.mate.id,
       principal.userId,
@@ -329,6 +340,7 @@ export async function createTask(
       sessionId,
       conversationId || null,
       parentTaskId || null,
+      ...(options.delegation?[options.delegation.mateId,principal.userId,mode,options.delegation.taskId,options.delegation.runId,options.delegation.deadline,now,options.delegation.maxChildren]:[]),
       rootTaskId,
       definition.release.id,
       channel,
@@ -342,7 +354,8 @@ export async function createTask(
       INSERT INTO mate_task_events (mate_id, user_id, runtime_mode, task_id, run_id, sequence, type, payload_json, created_at)
       VALUES (?, ?, ?, ?, NULL, 1, 'mate.task.created', ?, ?)
     `).bind(definition.mate.id, principal.userId, mode, id, JSON.stringify({ channel, mode, releaseId: definition.release.id, sessionId,
-      ...(options.requestDigest ? { requestDigest: options.requestDigest } : {}) }), now),
+      ...(options.requestDigest ? { requestDigest: options.requestDigest } : {}),
+      ...(options.delegation?{delegation:options.delegation}:{}) }), now),
     ...(conversationId ? [
       db.prepare(`
         UPDATE mate_conversations SET updated_at = ?
@@ -517,7 +530,9 @@ export async function concludeTask(
     ...(row.thread_id ? [db.prepare(`UPDATE mate_work_threads
       SET active_task_id = CASE WHEN active_task_id = ? THEN NULL ELSE active_task_id END, updated_at = ?
       WHERE id = ? AND mate_id = ? AND user_id = ? AND runtime_mode = ? AND ${receipt}`)
-      .bind(taskId, now, row.thread_id, mateId, userId, mode, ...receiptArgs)] : [])
+      .bind(taskId, now, row.thread_id, mateId, userId, mode, ...receiptArgs)] : []),
+    ...(recordFromUnknown(parseJson(row.context_json)).executionLimits
+      ? delegationClosureStatements(db,{mateId,userId,mode,taskId},eventPayload,now) : [])
   ]);
   if (results[0]?.meta.changes !== 1) throw new RuntimeHttpError(409, "task_state_changed");
   return readTask(db, mateId, { callerKind: "user", orgId: "", scopes: [], userId }, mode, taskId);

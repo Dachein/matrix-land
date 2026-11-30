@@ -44,6 +44,7 @@ import type { PublishSkillInput } from "./skills/package";
 import { readRuntimeSkillFile } from './mates/service';
 import { deleteSkill, listSkills, patchSkillMetadata, publishSkillPrivate, readSkill, skillInstallPrompt, skillZipResponse, syncPublicationSkillVisibility, updateSkillCollaborators, updateSkillVisibility } from "./skills/service";
 import { activateDefaultMate, activateMateRelease, archiveMate, createMate, deployMatePreview, listPublishedMateRuntimeIdentities, listMateReleases, listMates, patchMate, publishMateRelease, readActiveMateRuntimeRelease, readActiveMateRuntimeReleaseByEmail, readDefaultMate, readOwnerTestRuntimeRelease, readMate, readMateRelease, reviewOwnedMateDefinition, mateAdoptionPreview, updateOwnedMateDefinition, updateMateDraft, validateMateDraft } from "./mates/service";
+import {listDelegationTargets} from './mates/delegationTargets';
 
 export async function handleAppsWorkerRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const requestId = request.headers.get("x-request-id") ?? crypto.randomUUID();
@@ -309,6 +310,11 @@ export async function handleAppsWorkerRequest(request: Request, env: Env, ctx: E
         return json({ skills: await listSkills(env.APPS_DB, principal) });
       }
 
+      if (request.method === 'GET' && path === '/mates/delegation-targets') {
+        const principal=await resolvePrincipal(request,env);
+        assertScope(principal,MATE_READ_SCOPES);
+        return json(await listDelegationTargets(env,principal,new URL(request.url)),{headers:{'Cache-Control':'private, no-store'}});
+      }
       if (request.method === "GET" && path === "/mates") {
         const principal = await resolvePrincipal(request, env);
         assertScope(principal, MATE_READ_SCOPES);

@@ -1,3 +1,4 @@
+import {mateDelegationPolicySchema} from '../../../../src/shared/mateDelegation.ts';
 import {
   WORKSPACE_AGENT_RUNTIME_SCHEMA_VERSION,
   WORKSPACE_MATE_CALL_TOOL,
@@ -249,6 +250,12 @@ export async function validateMateDefinition(input: {
   });
 
   requiredEqual(errors, "/taskPolicy/requireUserOwnership", taskPolicy.requireUserOwnership, true);
+  if (taskPolicy.delegation!==undefined) {
+    const delegation=mateDelegationPolicySchema.safeParse(taskPolicy.delegation);
+    if (!delegation.success || delegation.data.targets.some(target=>target.mateId===input.mateId)) {
+      issue(errors,'/taskPolicy/delegation','invalid_delegation_policy','Delegation requires unique other Agents with pinned releases and one to three children.');
+    }
+  }
   requiredEqual(errors, "/taskPolicy/conclusionRequired", taskPolicy.conclusionRequired, true);
   validateTimezone(errors, "/taskPolicy/defaultTimezone", taskPolicy.defaultTimezone);
   validateScheduledJobs(errors, scheduledJobs, {

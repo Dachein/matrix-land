@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Button} from '../../../../src/portal/components/Button';
+import {TaskCollaborationPanel} from '../../../../src/portal/components/TaskCollaborationPanel';
 import {FeedbackNotice} from '../../../../src/portal/components/FeedbackNotice';
 import {FormField,SelectInput,TextInput} from '../../../../src/portal/components/FormField';
 import {useWorkspaceModules} from '../../../../src/portal/brand/PlatformBrandProvider';
@@ -55,6 +56,7 @@ export function ImprovementExecutions({signalId,readOnly,onUseRun}:{signalId:str
           <p>{t('modelUsage')}: {task.execution.usage.modelRequests} / {task.execution.limits.maxModelRequests} · {t('toolUsage')}: {task.execution.usage.toolCalls} / {task.execution.limits.maxToolCalls}</p>
           <p>{t('task')}: <code>{task.id}</code></p>
           {task.activeRunId&&<p>{t('run')}: <code>{task.activeRunId}</code></p>}
+          <TaskCollaborationPanel key={selected.id} mateId={task.mateId} taskId={task.id} identityKey={`${signalId}:${selected.id}`} locale={locale} load={signal=>api.collaboration(signalId,selected.id,signal)} />
           {task.conclusion&&<><h4>{t('summary')}</h4>{task.conclusion.summaryTruncated&&<p>{t('summaryTruncated')}</p>}<p className="improvement-copy">{task.conclusion.summary}</p>
             {!!task.conclusion.failures.length&&<><h4>{t('failures')}</h4><ul>{task.conclusion.failures.map((failure,i)=><li key={i}><code>{failure.code}</code></li>)}</ul></>}
             {!!task.conclusion.pendingApprovals.length&&<p>{t('approvals')}: {task.conclusion.pendingApprovals.length}</p>}

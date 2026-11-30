@@ -1,4 +1,6 @@
+import {invocationTargetMatchesPrincipal} from '../../../src/shared/mateInvocationTargets.ts';
 import { missingConfiguration } from "../../../src/shared/requiredConfiguration.ts";
+import {mateDelegationPolicySchema} from '../../../src/shared/mateDelegation.ts';
 import { isMateAllResourceScope, type WorkspaceAgentRuntimeManifest } from "../../../src/shared/mate.ts";
 import { validFolderEditBindings } from "../../../src/shared/mateFolderEditing.ts";
 import { isMateMcpCapacity } from "../../../src/shared/mateMcpCapacity.ts";
@@ -140,6 +142,10 @@ function validateRuntimeDefinition(value: unknown): RuntimeDefinition {
   const resources = object(manifest.resources);
   const invocationPolicy = object(manifest.invocationPolicy);
   const taskPolicy = object(manifest.taskPolicy);
+  if (taskPolicy.delegation!==undefined) {
+    const delegation=mateDelegationPolicySchema.safeParse(taskPolicy.delegation);
+    if (!delegation.success || delegation.data.targets.some(target=>target.mateId===mate.id)) throw invalidRuntimeDefinition('runtime_delegation_policy_invalid');
+  }
   const approvals = object(taskPolicy.approvals);
 
   const mateId = requiredId(mate.id);
@@ -286,29 +292,6 @@ function requiredId(value: unknown) {
   return output;
 }
 
-function invocationTargetMatchesPrincipal(targets: string[], principal: RuntimePrincipal) {
-  const userId = normalizeTargetValue(principal.userId);
-  const departmentLineage = Array.from(new Set([
-    normalizeDepartmentPath(principal.departmentId ?? ""),
-    ...(principal.departmentPath ?? []).map(normalizeDepartmentPath)
-  ].filter(Boolean)));
-
-  return targets.some((target) => {
-    const normalized = target.trim().toLowerCase();
-    if (normalized.startsWith("user:")) return normalizeTargetValue(normalized.slice("user:".length)) === userId;
-    if (!normalized.startsWith("department:")) return false;
-    const departmentTarget = normalizeDepartmentPath(normalized.slice("department:".length));
-    return Boolean(departmentTarget) && departmentLineage.some((value) => value === departmentTarget || value.startsWith(`${departmentTarget}/`));
-  });
-}
-
-function normalizeDepartmentPath(value: string) {
-  return value.split("/").map(normalizeTargetValue).filter(Boolean).join("/");
-}
-
-function normalizeTargetValue(value: unknown) {
-  return String(value ?? "").trim().toLowerCase();
-}
 
 function text(value: unknown) { return typeof value === "string" ? value.trim() : ""; }
 

@@ -1,4 +1,5 @@
 import type {ImprovementAgent,ImprovementExecutionInput,ImprovementExecutionView} from '../../shared/improvementExecution';
+import type {MateCollaboration} from '../../shared/mateCollaboration';
 import {ImprovementError} from './api';
 
 export class ExecutionError extends ImprovementError {
@@ -15,6 +16,7 @@ async function request<T>(id:string,suffix:string,init:RequestInit={}):Promise<T
 }
 const post=(body:unknown,key?:string):RequestInit=>({method:'POST',headers:{'content-type':'application/json',...(key?{'idempotency-key':key}:{})},body:JSON.stringify(body)});
 export const executionsClient={
+  collaboration:(id:string,execution:string,signal?:AbortSignal)=>request<MateCollaboration>(id,`/${encodeURIComponent(execution)}/collaboration`,{signal}),
   read:(id:string,query:{before?:number;execution?:string}={},signal?:AbortSignal)=>request<ImprovementExecutionView>(id,'?'+new URLSearchParams(Object.entries(query).map(([k,v])=>[k,String(v)])),{signal}),
   inspect:(id:string,mateId:string,signal?:AbortSignal)=>request<{agent:ImprovementAgent}>(id,'/agent?'+new URLSearchParams({mateId}),{signal}),
   submit:(id:string,input:ImprovementExecutionInput,key:string)=>request(id,'',post(input,key)),

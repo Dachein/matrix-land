@@ -1,0 +1,6 @@
+.task-collaboration { margin-block: 1rem; }
+.task-collaboration ol { list-style: none; padding: 0; display: grid; gap: 1rem; }
+.task-collaboration-node { border-inline-start: 2px solid currentColor; padding-inline-start: 1rem; }
+.task-collaboration-node header { display: flex; flex-wrap: wrap; gap: .75rem; align-items: baseline; }
+.task-collaboration-node p { overflow-wrap: anywhere; }
+.task-collaboration-evidence { white-space: pre-wrap; }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-/** Hard admission limits for one Runtime task, not a monetary cost estimate. */
+/** Hard admission limits shared by a coordinator and its delegated workers;
+ * these count attempts, not monetary cost. */
 export const taskExecutionLimitsSchema = z.object({
   maxModelRequests: z.number().int().min(1).max(12),
   maxToolCalls: z.number().int().min(0).max(40),
@@ -13,4 +14,4 @@ export const defaultTaskExecutionLimits: TaskExecutionLimits = {
   maxModelRequests: 6, maxToolCalls: 12, maxOutputTokens: 2000, timeoutSeconds: 120, queueTimeoutSeconds: 300
 };
 export type TaskExecutionUsage = { modelRequests: number; toolCalls: number };
-export type TaskExecutionReport = { limits: TaskExecutionLimits; usage: TaskExecutionUsage };
+export type TaskExecutionReport = { limits: TaskExecutionLimits; usage: TaskExecutionUsage; budgetScope?:{mateId:string;taskId:string} };

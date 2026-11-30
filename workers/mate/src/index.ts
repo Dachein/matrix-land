@@ -26,6 +26,7 @@ import {
 } from "./storage.ts";
 import { RuntimeHttpError, type RuntimeEnv, type RuntimeMode } from "./types.ts";
 import { executeConfiguredTask } from "./taskExecutor.ts";
+import {readTaskCollaboration} from './collaborationView.ts';
 import { sendMateProactiveEmail } from "./emailDelivery.ts";
 import { readWorkThread, listWorkThreads } from "./workThreads.ts";
 import { readWorkThreadPage } from "./workThreadPage.ts";
@@ -269,6 +270,9 @@ async function route(request: Request, env: RuntimeEnv) {
       return json({ task: await admitTask(env, definition, principal, mode, await readJson(request), request.headers.get("Idempotency-Key")) }, { status: 202 });
     }
     if (request.method === "GET" && resourceId && !action) return json({ task: await readTask(env.RUNTIME_DB, mateId, principal, mode, resourceId) });
+    if (request.method === 'GET' && resourceId && action === 'collaboration') {
+      return json(await readTaskCollaboration(env,principal,mode,mateId,resourceId),{headers:{'Cache-Control':'private, no-store'}});
+    }
     if (request.method === "GET" && resourceId && action === "runs") {
       return json({ runs: await listTaskRuns(env.RUNTIME_DB, mateId, principal, mode, resourceId) });
     }
@@ -373,7 +377,10 @@ function assertAnyBuiltInCapability(definition: Awaited<ReturnType<typeof loadRu
   }
 }
 
-function assertTaskCanRunThroughPublicRoute(task: { channel: string; instruction: string }) {
+function assertTaskCanRunThroughPublicRoute(task: { channel: string; instruction: string; context?: unknown }) {
+  if (task.context && typeof task.context==='object' && 'delegation' in task.context) {
+    throw new RuntimeHttpError(403,'task_delegation_runtime_only');
+  }
   if (task.channel === "sdk" && task.instruction.startsWith("agent-do-message:")) {
     throw new RuntimeHttpError(409, "mate_chat_task_agent_owned");
   }

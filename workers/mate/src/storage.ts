@@ -8,6 +8,7 @@ import { RuntimeHttpError, type RuntimeDefinition, type RuntimeMode, type Runtim
 
 import { ensureWorkThread, readWorkThread } from "./workThreads.ts";
 import { attachEmailThreadTask } from "./inboxStorage.ts";
+import { executionLimits, readTaskExecution } from "./taskExecutionBudget.ts";
 
 const CHANNELS = new Set(["web", "sdk", "email", "mate_call", "schedule"]);
 
@@ -235,11 +236,17 @@ export async function createTask(
     }
     if (options.replayOnly) throw new RuntimeHttpError(410, "task_admission_gone");
   }
+  if (input.expectedReleaseId !== undefined && input.expectedReleaseId !== definition.release.id) {
+    throw new RuntimeHttpError(409,'task_release_changed');
+  }
   const instruction = text(input.instruction).trim().slice(0, 12_000);
   if (!instruction) throw new RuntimeHttpError(400, "task_instruction_required");
   const channel = normalizeChannel(input.channel, principal);
   assertChannelEnabled(definition.release.manifest as WorkspaceAgentRuntimeManifest, channel, options);
   const context = await normalizeHostContext(input.context, channel, mode) as Record<string, unknown>;
+  delete context.executionLimits;
+  const limits = executionLimits(input.executionLimits);
+  if (limits) context.executionLimits = limits;
   const selectedModel = isRecord(context.capabilitySelection) ? text(context.capabilitySelection.modelId) : "";
   if (selectedModel) {
     const policy = definition.release.manifest.modelPolicy;
@@ -347,7 +354,7 @@ export async function createTask(
     await db.prepare(`UPDATE mate_work_threads SET updated_at=? WHERE id=?`).bind(now,thread.id).run();
     if (mode === "live" && !thread.threadCode.startsWith("LEGACY-")) await attachEmailThreadTask(db,scope.mateId,scope.userId,thread.threadCode,id);
   }
-  return taskFromRow(await readTaskRow(db, definition.mate.id, principal.userId, mode, id));
+  return readTask(db, definition.mate.id, principal, mode, id);
 }
 
 export async function readTask(
@@ -357,7 +364,9 @@ export async function readTask(
   mode: RuntimeMode,
   taskId: string
 ) {
-  return taskFromRow(await readTaskRow(db, mateId, principal.userId, mode, taskId));
+  const task = taskFromRow(await readTaskRow(db, mateId, principal.userId, mode, taskId));
+  const limits = executionLimits((task.context as Record<string,unknown>)?.executionLimits);
+  return { ...task, ...(limits ? { execution: await readTaskExecution(db, {mateId,userId:principal.userId,mode,taskId}, limits) } : {}) };
 }
 
 export async function listTaskRuns(
@@ -392,6 +401,13 @@ export async function startTask(
     throw new RuntimeHttpError(409, "task_release_changed", {
       expectedReleaseId: row.release_id
     });
+  }
+  const limits = executionLimits(recordFromUnknown(parseJson(row.context_json)).executionLimits);
+  if (limits && Date.now() >= Date.parse(row.created_at) + limits.queueTimeoutSeconds * 1000) {
+    await concludeTask(db,mateId,principal.userId,mode,taskId,
+      {outcome:'failed',errorCode:'task_queue_timeout',summary:'Task expired before execution.',failures:[{code:'task_queue_timeout'}]},
+      {expectedStatus:'queued'});
+    throw new RuntimeHttpError(409,'task_queue_timeout');
   }
   const now = new Date().toISOString();
   const attempt = Number(row.attempt_count || 0) + 1;

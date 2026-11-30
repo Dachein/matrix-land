@@ -1,4 +1,5 @@
 import { missingConfiguration } from "../../../src/shared/requiredConfiguration.ts";
+import type { TaskExecutionBudget } from "./taskExecutionBudget.ts";
 import { workspaceMailRequest } from "../../../src/shared/workspaceMailClient.ts";
 import { validateKnowledgeEditPatch, knowledgeMaintenanceGuidance } from "./knowledgeMaintenanceErrors.ts";
 import { callRemoteRuntimeTool, listRemoteRuntimeTools, manageRemoteMcp, type RemoteOperation } from './remoteMcpClient.ts';
@@ -78,6 +79,7 @@ export async function createRoleConversationAgent(
   principal: RuntimePrincipal,
   input: {
     abortSignal?: AbortSignal;
+    executionBudget?: TaskExecutionBudget;
     conversation: Array<{ content: string; role: "assistant" | "user" }>;
     attachmentMessages?: UIMessage[];
     conversationId?: string;
@@ -154,11 +156,20 @@ export async function createRoleConversationAgent(
       };
     }
   }
+  const modelFetch: typeof fetch = env.LITELLM_SERVICE
+    ? (url, init) => env.LITELLM_SERVICE!.fetch(new Request(url, init)) : fetch;
   const providerConfig = {
     apiKey: key,
     baseURL: `${validatedOrigin(env.LITELLM_URL || missingConfiguration("LITELLM_URL"))}/v1`,
-    ...(env.LITELLM_SERVICE ? {
-      fetch: (url: RequestInfo | URL, init?: RequestInit) => env.LITELLM_SERVICE!.fetch(new Request(url, init))
+    ...(input.executionBudget ? {
+      fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
+        input.abortSignal?.throwIfAborted();
+        await input.executionBudget!.admit('model');
+        input.abortSignal?.throwIfAborted();
+        return modelFetch(url, init);
+      }
+    } : env.LITELLM_SERVICE ? {
+      fetch: modelFetch
     } : {}),
     headers: {
       "x-workspace-agent-app-id": definition.mate.id,
@@ -172,7 +183,21 @@ export async function createRoleConversationAgent(
     // Keep the existing tool contract; AI SDK still validates every call locally.
     for (const definition of Object.values(tools)) definition.strict = false;
   }
-  configureModelSearchTools(tools, definition.release.manifest.resources, selection.modelId);
+  // Limited tasks keep the platform search tools, whose execute calls can be
+  // counted. Provider-managed native search cannot enforce this tool-call cap.
+  if (!input.executionBudget) configureModelSearchTools(tools, definition.release.manifest.resources, selection.modelId);
+  if (input.executionBudget) {
+    for (const definition of Object.values(tools)) {
+      const execute = definition.execute;
+      if (!execute) continue;
+      definition.execute = async (args, options) => {
+        input.abortSignal?.throwIfAborted();
+        await input.executionBudget!.admit('tool');
+        input.abortSignal?.throwIfAborted();
+        return execute(args, options);
+      };
+    }
+  }
   const baseModel = useResponses
     ? createOpenAI(providerConfig).responses(selection.modelId)
     : selection.modelId === CLOUDFLARE_HAIKU_MODEL
@@ -203,7 +228,8 @@ export async function createRoleConversationAgent(
   input.onCheckpoint?.({ artifacts, messages: initialMessages, releaseId: definition.release.id, rootTurnId: input.checkpoint?.rootTurnId ?? input.turnId, segmentTurnId: input.turnId, userMessage: input.checkpoint?.userMessage ?? input.userMessage, steps: input.checkpoint?.steps ?? 0 });
   const result = streamText({
     abortSignal: input.abortSignal,
-    maxOutputTokens: 4_000,
+    maxOutputTokens: input.executionBudget?.limits.maxOutputTokens ?? 4_000,
+    ...(input.executionBudget ? { maxRetries: 0 } : {}),
     messages: initialMessages,
     model,
     ...(useResponses ? { providerOptions: { openai: {
@@ -225,7 +251,7 @@ export async function createRoleConversationAgent(
       await input.onStepFinish?.(step);
     },
     stopWhen: ({ steps }) => {
-      stopReason = toolOutcomeUnknown ? "tool_outcome_unknown" : chatSegmentStopReason(steps);
+      stopReason = toolOutcomeUnknown ? "tool_outcome_unknown" : input.executionBudget?.violation ? "step_limit" : chatSegmentStopReason(steps);
       return Boolean(stopReason);
     },
     system: conversationSystemPrompt(definition, input.environment, preferences?.data, {

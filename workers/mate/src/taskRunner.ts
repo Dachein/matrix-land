@@ -1,7 +1,7 @@
 import { loadRuntimeDefinition } from "./controlPlane.ts";
 import { concludeTask, readTask } from "./storage.ts";
 import { executeConfiguredTask } from "./taskExecutor.ts";
-import { persistTaskAdmission, type TaskAdmission } from "./taskAdmission.ts";
+import { persistAdmissionCancellation, persistTaskAdmission, type TaskAdmission } from "./taskAdmission.ts";
 import { RuntimeHttpError, type RuntimeEnv, type RuntimeMode, type RuntimePrincipal } from "./types.ts";
 
 type BackgroundTask = {
@@ -40,10 +40,11 @@ export class MateTaskRunner {
   }
 
   async fetch(request: Request) {
-    if (request.method === "POST" && new URL(request.url).pathname === "/admit") {
+    if (request.method === "POST" && ['/admit','/cancel-admission'].includes(new URL(request.url).pathname)) {
       const admission = await request.json() as TaskAdmission;
       return this.ctx.blockConcurrencyWhile(async () => {
         try {
+          if (new URL(request.url).pathname === '/cancel-admission') return Response.json(await persistAdmissionCancellation(this.ctx.storage,this.env,admission));
           return Response.json({ task: await persistTaskAdmission(this.ctx.storage, this.env, admission) }, { status: 202 });
         } catch (error) {
           // Expected conflicts must not escape the gate and reset the object.
@@ -70,10 +71,15 @@ export class MateTaskRunner {
     if (!job) return;
     const { mateId, taskId, mode, principal } = job;
     const task = await readTask(this.env.RUNTIME_DB, mateId, principal, mode, taskId);
-    if (task.status === "running" && job.started) {
+    if (task.status === 'queued' && task.execution && Date.now() >= Date.parse(task.createdAt) + task.execution.limits.queueTimeoutSeconds * 1000) {
+      try { await this.fail(job,'task_queue_timeout',{expectedStatus:'queued'}); }
+      catch(error) {
+        if (!(error instanceof RuntimeHttpError && ['task_not_queued','task_state_changed','task_already_concluded'].includes(error.code))) throw error;
+      }
+    } else if (task.status === "running" && job.started) {
       await this.fail(job, "background_task_interrupted");
     } else if (task.status === "queued") {
-      await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
+      await this.ctx.storage.setAlarm(Date.now() + (task.execution ? task.execution.limits.timeoutSeconds * 1000 : WATCHDOG_MS));
       try {
         // Recheck invocation access and the active Release when the alarm runs.
         const definition = await loadRuntimeDefinition(this.env, principal, mateId, mode);
@@ -97,10 +103,10 @@ export class MateTaskRunner {
     await this.ctx.storage.delete(JOB_KEY);
   }
 
-  private async fail(job: BackgroundTask, code: string) {
+  private async fail(job: BackgroundTask, code: string, options: {expectedStatus?:'queued'} = {}) {
     await concludeTask(this.env.RUNTIME_DB, job.mateId, job.principal.userId, job.mode, job.taskId, {
       outcome: "failed", errorCode: code, summary: `Task failed (${code}).`,
       actions: [], artifacts: [], failures: [{ code }], followUps: [], pendingApprovals: []
-    });
+    }, options);
   }
 }

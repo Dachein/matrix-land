@@ -8,7 +8,8 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 test('native workerd serializes admission and D1 atomically resolves start versus cancellation', async () => {
   const bundle = await build({
     stdin: { contents: `
-      import { admitTask } from './workers/mate/src/taskAdmission.ts';
+      import { admitTask,cancelTaskAdmission } from './workers/mate/src/taskAdmission.ts';
+      import {TaskExecutionBudget} from './workers/mate/src/taskExecutionBudget.ts';
       import { cancelQueuedTask, startTask } from './workers/mate/src/storage.ts';
       export { MateTaskRunner } from './workers/mate/src/taskRunner.ts';
       // Test-only transport. Production authentication is covered separately by
@@ -18,6 +19,8 @@ test('native workerd serializes admission and D1 atomically resolves start versu
         const principal = {userId:'workerd-user',orgId:'org-1',callerKind:'user',scopes:['mate:invoke']};
         try {
           const path = new URL(request.url).pathname;
+          if (path === '/cancel-admission') return Response.json(await cancelTaskAdmission(env,definition,principal,mode,input,request.headers.get('Idempotency-Key')));
+          if (path === '/tool') {await new TaskExecutionBudget(env.RUNTIME_DB,{mateId:definition.mate.id,userId:principal.userId,mode,taskId},input.runId,input.limits).admit('tool');return Response.json({admitted:true});}
           if (path === '/start') return Response.json(await startTask(env.RUNTIME_DB,definition.mate.id,principal,mode,taskId,definition.release.id));
           if (path === '/cancel') return Response.json({task:await cancelQueuedTask(env.RUNTIME_DB,definition.mate.id,principal,mode,taskId)});
           return Response.json({task:await admitTask(env,definition,principal,mode,input,request.headers.get('Idempotency-Key'))});
@@ -66,6 +69,20 @@ test('native workerd serializes admission and D1 atomically resolves start versu
     assert.ok(['running','cancelled'].includes(current.status));
     assert.equal(runs.results.length,current.status === 'running' ? 1 : 0);
     assert.deepEqual(events.results.map(row => row.type), ['mate.task.created', current.status === 'running' ? 'mate.task.started' : 'mate.task.concluded']);
+    const limits={maxModelRequests:2,maxToolCalls:2,maxOutputTokens:256,timeoutSeconds:10,queueTimeoutSeconds:30};
+    const bounded={...input,executionLimits:limits};
+    const sealed=await send('/cancel-admission',bounded,'native-cancel-before-create');
+    assert.equal(sealed.status,200);assert.deepEqual(await sealed.json(),{task:null,cancelled:true});
+    const late=await send('/admit',bounded,'native-cancel-before-create');assert.equal(late.status,410);assert.equal((await late.json()).error,'task_admission_cancelled');
+    const cancelledTask=(await (await send('/admit',bounded,'native-cancel-existing')).json()).task;
+    assert.equal((await (await send('/cancel-admission',bounded,'native-cancel-existing')).json()).task.status,'cancelled');
+    assert.equal((await (await send('/admit',bounded,'native-cancel-existing')).json()).task.id,cancelledTask.id);
+    const limited=(await (await send('/admit',bounded,'native-limit-counter')).json()).task;
+    const started=await send('/start',null,null,limited.id);assert.equal(started.status,200,await started.clone().text());
+    const startedTask=await started.json();
+    const claims=await Promise.all(Array.from({length:6},()=>send('/tool',{limits,runId:startedTask.run.id},null,limited.id)));
+    assert.deepEqual(claims.map(value=>value.status).sort(),[200,200,409,409,409,409]);
+    assert.equal((await db.prepare("SELECT count(*) n FROM mate_task_events WHERE task_id=? AND type='mate.task.tool_admitted'").bind(limited.id).first()).n,2);
     assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
   } finally { await mf.dispose(); }
 });

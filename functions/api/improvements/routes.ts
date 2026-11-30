@@ -1,6 +1,16 @@
 import { json } from '../http.ts';
 import type { ApiRouteHandler } from '../routeTypes.ts';
 export const dispatchImprovementRoutes: ApiRouteHandler = async (context,services,path) => {
+  const executionMatch=/^improvements\/([a-f0-9-]{36})\/executions(?:\/(agent|[a-f0-9-]{36})(?:\/(resume|cancel))?)?$/.exec(path);
+  if(executionMatch) {
+    const api=services.improvementExecutionsApi,id=executionMatch[1],resource=executionMatch[2],action=executionMatch[3];
+    const headers={'Cache-Control':'private, no-store'};
+    if(context.request.method==='GET'&&!resource)return json(await api.read(context,id),{headers});
+    if(context.request.method==='GET'&&resource==='agent'&&!action)return json({agent:await api.inspect(context,id,new URL(context.request.url).searchParams.get('mateId')??'')},{headers});
+    if(context.request.method==='POST'&&!resource){const result=await api.submit(context,id);return json(result,{status:result.replayed?200:202,headers});}
+    if(context.request.method==='POST'&&resource&&resource!=='agent'&&action)return json(await api[action==='cancel'?'cancel':'resume'](context,id,resource),{headers});
+    return undefined;
+  }
   const deliveryMatch = /^improvements\/([a-f0-9-]{36})\/deliveries(\/review)?$/.exec(path);
   if (deliveryMatch) {
     const api = services.improvementDeliveriesApi;

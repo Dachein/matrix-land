@@ -10,6 +10,7 @@ import './improvements.css';
 import { ImprovementSources } from './ImprovementSources';
 import { ImprovementMerge } from './ImprovementMerge';
 import { ImprovementDeliveries } from './ImprovementDeliveries';
+import { ImprovementExecutions,type SuggestedExecutionRun } from './ImprovementExecutions';
 
 function useErrorMessage() {
   const { t } = useI18n();
@@ -97,6 +98,7 @@ function ImprovementDetails({ id, onProposed, candidates, onNavigate, onMerged }
   const [detail, setDetail] = useState<ImprovementDetail>(), [revision, setRevision] = useState(0), [loading, setLoading] = useState(true), [error, setError] = useState<unknown>();
   const [objective, setObjective] = useState(''), [criteria, setCriteria] = useState(''), [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const [suggestedRun,setSuggestedRun]=useState<SuggestedExecutionRun>();
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError(undefined);
     void api.detail(id, controller.signal).then(setDetail).catch(e => { if (!controller.signal.aborted) setError(e); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -127,7 +129,8 @@ function ImprovementDetails({ id, onProposed, candidates, onNavigate, onMerged }
         <FormField label={t('improve.criteria')} description={t('improve.criteriaHint')} required><TextArea rows={3} maxLength={4000} value={criteria} disabled={busy} onChange={e => setCriteria(e.target.value)} /></FormField>
         <Button type="submit" variant="primary" isLoading={busy} disabled={loading || !objective.trim() || !criteria.trim()}>{t('improve.propose')}</Button>
       </form>}
-      {detail.task && <ImprovementDeliveries signalId={id} readOnly={Boolean(detail.signal.mergedInto)} />}
+      {detail.task && <ImprovementExecutions key={`execution:${id}`} signalId={id} readOnly={Boolean(detail.signal.mergedInto)} onUseRun={setSuggestedRun} />}
+      {detail.task && <ImprovementDeliveries key={`delivery:${id}`} signalId={id} readOnly={Boolean(detail.signal.mergedInto)} suggestedRun={suggestedRun} />}
       <ImprovementSources readOnly={Boolean(detail.signal.mergedInto)} signalId={id} sources={detail.sources} onAttached={() => setRevision(value => value + 1)} />
       <ImprovementMerge detail={detail} candidates={candidates} onNavigate={onNavigate} onMerged={onMerged} />
       <section><h3>{t('improve.history')}</h3><ol className="improvement-history">{detail.events.map(event => <li key={event.id}><strong>{t(event.kind === 'task.proposed' ? 'improve.event.proposed' : event.kind === 'source.attached' ? 'improve.event.source' : 'improve.event.received')}</strong><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString(locale)}</time></li>)}</ol></section>

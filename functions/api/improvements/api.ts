@@ -3,11 +3,15 @@ import { createForumServices } from '../forum/api.ts';
 import { createMateRuntimeServices } from '../mateRuntime/api.ts';
 import { createImprovementsApi } from './service.ts';
 import { createImprovementDeliveriesApi } from './deliveries.ts';
+import { createImprovementExecutionsApi } from './executions.ts';
 
 export function createImprovementsServices() {
   const { forumApi } = createForumServices();
   const { matePreviewSessionApi } = createMateRuntimeServices();
-  return { improvementDeliveriesApi: createImprovementDeliveriesApi({
+  return { improvementExecutionsApi:createImprovementExecutionsApi({
+    resolveCurrentUser:resolveBoundPortalUser,
+    runtime:(context,reference,action,input)=>matePreviewSessionApi.improvementTask(context,reference,action,input)
+  }), improvementDeliveriesApi: createImprovementDeliveriesApi({
     resolveCurrentUser: resolveBoundPortalUser,
     readRun: (context,reference) => matePreviewSessionApi.readFeedbackRun(context,reference)
   }), improvementsApi: createImprovementsApi({

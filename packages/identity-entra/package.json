@@ -1,0 +1,12 @@
+{
+  "name": "@matrixland/identity-entra",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "files": ["src", "test", "README.md", "tsconfig.json"],
+  "exports": {".": "./src/index.ts"},
+  "scripts": {"typecheck": "tsc -p tsconfig.json", "test": "node --test --experimental-strip-types test/*.test.mjs"},
+  "dependencies": {"jose": "6.2.14"},
+  "devDependencies": {"typescript": "^5.8.0", "esbuild": "^0.28.2"},
+  "engines": {"node": ">=22.18.0"}
+}

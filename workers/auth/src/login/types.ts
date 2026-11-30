@@ -14,24 +14,6 @@ export type EmailOtpVerifyBody = {
   redirect?: string;
 };
 
-export type EntraTokenResponse = {
-  access_token?: string;
-  expires_in?: number;
-  id_token?: string;
-  token_type?: string;
-  error?: string;
-  error_description?: string;
-};
-
-export type EntraGraphProfile = {
-  id?: string;
-  displayName?: string;
-  mail?: string;
-  userPrincipalName?: string;
-  department?: string;
-  jobTitle?: string;
-};
-
 export type OAuthStatePayload = {
   linkUserId?: string;
   typ?: string;
@@ -59,8 +41,4 @@ export type LoginConfirmationPayload = {
   returnTo?: string;
   runtimeUser?: WorkspaceUser;
   exp?: number;
-};
-
-export type EntraJsonWebKey = JsonWebKey & {
-  kid?: string;
 };

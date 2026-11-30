@@ -16,6 +16,7 @@ jobs:
       - run: npm ci
       - run: npm run test:quality
       - run: npm --prefix packages/admin-litellm run typecheck
+      - run: npm --prefix packages/identity-entra run typecheck
       - run: npm run quality:design-system
       - run: npm run verify:deployment
       - run: npm run portal:artifact:verify

@@ -49,6 +49,7 @@
     "embla-carousel-react": "^8.6.0",
     "fflate": "^0.8.2",
     "ignore": "^7.0.6",
+    "jose": "6.2.14",
     "lucide-react": "^0.468.0",
     "markdown-it": "^14.2.0",
     "mimetext": "^3.0.28",

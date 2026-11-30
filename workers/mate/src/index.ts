@@ -1,3 +1,4 @@
+import {readImprovementEventProof} from './improvementEventProof.ts';
 import { routeMailTrigger } from "./mailTrigger.ts";
 import { routeMailRequest } from "./mailRoutes.ts";
 import { isWorkspaceIntrinsicBuiltInToolId } from "../../../src/shared/mate.ts";
@@ -62,6 +63,8 @@ async function route(request: Request, env: RuntimeEnv) {
   if (request.method === "GET" && url.pathname === "/health") {
     return json({ ok: true, service: "workspace-mate-runtime", schemaVersion: "workspace.agentruntime/v1", channels: ["api", "email", "schedule", "mate_call", "web", "sdk", "weixin"] });
   }
+
+  if(url.pathname==='/internal/events/failed-run')return json(await readImprovementEventProof(request,env),{headers:{'Cache-Control':'private, no-store'}});
 
   const triggerResponse = await routeMailTrigger(request,env);
   if(triggerResponse)return triggerResponse;

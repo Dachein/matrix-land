@@ -18,6 +18,7 @@ export type BrowserRunBinding = {
 };
 
 export type RuntimeEnv = {
+  APPS_ORG_ID?: string;
   WORKSPACE_MAIL?: Fetcher;
   WORKSPACE_MAIL_SECRET?: string;
   REMOTE_MCP_ENABLED?: string;

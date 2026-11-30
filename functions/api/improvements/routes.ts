@@ -1,6 +1,15 @@
+import {createAutomaticIntakeApi} from './automatic.ts';
+import {resolveBoundPortalUser} from '../identity/subjectBindings.ts';
 import { json } from '../http.ts';
 import type { ApiRouteHandler } from '../routeTypes.ts';
 export const dispatchImprovementRoutes: ApiRouteHandler = async (context,services,path) => {
+  if(path==='improvements/automatic-intake'){
+    const api=createAutomaticIntakeApi(resolveBoundPortalUser);
+    const headers={'Cache-Control':'private, no-store'};
+    if(context.request.method==='GET')return json(await api.read(context),{headers});
+    if(context.request.method==='POST')return json(await api.update(context),{headers});
+    return json({error:'method_not_allowed'},{status:405,headers});
+  }
   const executionMatch=/^improvements\/([a-f0-9-]{36})\/executions(?:\/(agent|[a-f0-9-]{36})(?:\/(resume|cancel|collaboration))?)?$/.exec(path);
   if(executionMatch) {
     const api=services.improvementExecutionsApi,id=executionMatch[1],resource=executionMatch[2],action=executionMatch[3];

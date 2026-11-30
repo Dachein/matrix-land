@@ -7,6 +7,8 @@ import { PageHeading } from '../../../../src/portal/components/PageHeading';
 import { useI18n } from '../../../../src/portal/i18n';
 import { improvementsClient as api, ImprovementError, type ImprovementDetail, type ImprovementInput, type ImprovementSignal } from '../../../../src/portal/improvements/api';
 import './improvements.css';
+import {AutomaticIntake} from './AutomaticIntake';
+import {isAutomaticFailure} from '../../../../src/portal/improvements/api';
 import { ImprovementSources } from './ImprovementSources';
 import { ImprovementMerge } from './ImprovementMerge';
 import { ImprovementDeliveries } from './ImprovementDeliveries';
@@ -48,6 +50,7 @@ export function PortalImprovements() {
     <PageHeading id="improvements-title" title={t('improve.title')} eyebrow={t('improve.eyebrow')} subtitle={t('improve.subtitle')}
       actions={<Button variant="primary" onClick={() => { setCreating(true); setSelected(undefined); }}>{t('improve.new')}</Button>} />
     <p className="improvements-privacy">{t('improve.privacy')}</p>
+    <AutomaticIntake />
     <div className="improvements-layout">
       <section className="improvements-list" aria-label={t('improve.list')}>
         <div className="improvements-toolbar"><h2>{t('improve.list')}</h2><Button size="compact" disabled={loading || moreBusy} onClick={() => setRevision(v => v + 1)}>{t('improve.refresh')}</Button></div>
@@ -120,6 +123,7 @@ function ImprovementDetails({ id, onProposed, candidates, onNavigate, onMerged }
     {detail && <article>
       <p>{t(detail.signal.status === 'proposed' ? 'improve.proposed' : 'improve.received')}</p><h2>{detail.signal.title}</h2>
       <p className="improvement-copy">{detail.signal.description}</p>
+      {isAutomaticFailure(detail.signal)&&<FeedbackNotice tone="info">{t('improve.auto.source')}</FeedbackNotice>}
       <p>{t('improve.intake.label')} · {t(`improve.intake.${detail.signal.intakeKind}`)}</p>
       {detail.signal.mergedInto && <FeedbackNotice tone="info" actions={<Button onClick={() => onNavigate(detail.signal.mergedInto!)}>{t('improve.merge.open')}</Button>}>{t('improve.merge.readOnly')}</FeedbackNotice>}
       <dl><dt>{t('improve.subject')}</dt><dd>{t(`improve.subject.${detail.signal.subjectType}`)}{detail.signal.subjectType !== 'workspace' && <> · {detail.signal.subjectId}</>}</dd></dl>

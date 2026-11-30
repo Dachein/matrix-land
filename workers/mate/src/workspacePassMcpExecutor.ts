@@ -194,7 +194,7 @@ function assertRuntimeMcpToolScope(definition: RuntimeDefinition, tool: Workspac
   if (tool.capacity) {
     const selection = tool.capacity.group === "forum_hub"
       ? mateForumMcpSelection(definition.release.manifest.resources)
-      : definition.release.manifest.resources.mcpCapacity?.ai_capacity;
+      : definition.release.manifest.resources.mcpCapacity?.[tool.capacity.group];
     if (!mateCapacityIncludes(selection, tool.capacity.child)) {
       throw new RuntimeHttpError(403, "mcp_capacity_not_bound");
     }

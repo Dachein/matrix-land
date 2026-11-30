@@ -1,6 +1,10 @@
 import type { TranslationResource } from "./resources";
 
 export const en: TranslationResource = {
+  "apps.mate.mcpCapacity.business_data": "Business data",
+  "apps.mate.mcpCapacity.business_dataDescription": "Read business models and records using the invoking user’s current source permissions. Disabled until explicitly enabled in an Agent release.",
+  "apps.mate.mcpCapacity.business_data.ontology_records": "Ontology models and records",
+
   "ontology.data.sourceTitle": "Connect source data",
   "ontology.data.sourceHelp": "The source App must publish dataset declarations. It checks the current user and record permissions on every read.",
   "ontology.data.boundVersion": "Bound source deployment",
@@ -2567,7 +2571,7 @@ export const en: TranslationResource = {
   "apps.mate.quick.stepLabel.connect": "Generate access methods",
   "apps.mate.hide": "Hide",
   "apps.mate.show": "Show",
-  "apps.mate.mcpCapacityTitle": "AI and community capabilities",
+  "apps.mate.mcpCapacityTitle": "Workspace capabilities",
   "apps.mate.lunaSearchHint": "Luna-6 prioritizes model-provided web search without an extra search tool. Control access with Web search and read below.",
   "apps.mate.mcpCapacityDescription": "All includes future capabilities; partial exposes selected items only. Writes require user authorization and approval.",
   "apps.mate.mcpCapacity.ai_capacity": "AI Capacity",

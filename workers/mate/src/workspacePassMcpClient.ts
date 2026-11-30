@@ -1,7 +1,7 @@
 import { RuntimeHttpError, type RuntimeEnv, type RuntimePrincipal } from "./types.ts";
 
 export type WorkspacePassRuntimeTool = {
-  capacity?: { group: "ai_capacity" | "forum_hub"; child: string };
+  capacity?: { group: "ai_capacity" | "forum_hub" | "business_data"; child: string };
   description: string;
   inputSchema: Record<string, unknown>;
   name: string;
@@ -86,7 +86,7 @@ async function workspacePassFetch(
   headers.set("Authorization", `Bearer ${token}`);
   headers.set("x-workspace-runtime-user-id", principal.userId);
   headers.set("x-workspace-runtime-org-id", principal.orgId);
-  if (path.startsWith("/internal/runtime/workspace-pass/tools/knowledge_") && env.MATE_AUTH_SERVICE_TOKEN?.trim()) {
+  if ((path.startsWith("/internal/runtime/workspace-pass/tools/knowledge_") || path === "/internal/runtime/workspace-pass/tools/ontology_data_read") && env.MATE_AUTH_SERVICE_TOKEN?.trim()) {
     headers.set("x-workspace-runtime-auth-service-token", env.MATE_AUTH_SERVICE_TOKEN.trim());
   }
   if (mateId) headers.set("x-workspace-runtime-mate-id", mateId);
@@ -137,10 +137,10 @@ function runtimeTool(value: unknown): WorkspacePassRuntimeTool {
     || (writeMode === "always" && !["medium", "high", "critical"].includes(writeRisk))
     || (writeMode === "always" && (readActions.length || writeActions.length))
     || (writeMode === "actions" && (!readActions.length || !writeActions.length || !["medium", "high", "critical"].includes(writeRisk)))
-    || (source.capacity !== undefined && (!["ai_capacity", "forum_hub"].includes(capacityGroup) || !/^[a-z][a-z0-9_]{0,63}$/.test(capacityChild)))
+    || (source.capacity !== undefined && (!["ai_capacity", "forum_hub", "business_data"].includes(capacityGroup) || !/^[a-z][a-z0-9_]{0,63}$/.test(capacityChild)))
   ) throw new RuntimeHttpError(502, "workspace_pass_tool_catalog_invalid");
   return {
-    ...(source.capacity !== undefined ? { capacity: { group: capacityGroup as "ai_capacity" | "forum_hub", child: capacityChild } } : {}),
+    ...(source.capacity !== undefined ? { capacity: { group: capacityGroup as "ai_capacity" | "forum_hub" | "business_data", child: capacityChild } } : {}),
     description: description.slice(0, 2_000),
     inputSchema: record(source.inputSchema),
     name,

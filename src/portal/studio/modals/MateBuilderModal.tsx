@@ -794,7 +794,7 @@ function McpCapacityPicker({ value, onChange }: { value: MateMcpCapacity; onChan
       <div className="appsSectionHeader"><div><h3>{t("apps.mate.mcpCapacityTitle")}</h3><p>{t("apps.mate.mcpCapacityDescription")}</p></div></div>
       {groups.map((group) => {
         const children = mateMcpCapacityConfigurableChildren(group);
-        const selection = value[group];
+        const selection = value[group] ?? {mode:"none"};
         const enabled = selection.mode !== "none";
         const selectedValues = selection.mode === "all"
           ? [ALL_RESOURCES_VALUE]

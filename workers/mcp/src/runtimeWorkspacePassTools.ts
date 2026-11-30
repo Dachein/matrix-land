@@ -3,7 +3,7 @@ import type { McpToolDefinition } from "./publicTools.ts";
 export type RuntimeWorkspacePassRisk = "medium" | "high" | "critical";
 
 export type RuntimeWorkspacePassToolDefinition = McpToolDefinition & {
-  capacity?: { group: "ai_capacity" | "forum_hub"; child: string };
+  capacity?: { group: "ai_capacity" | "forum_hub" | "business_data"; child: string };
   runtimePolicy: {
     authorization: "invoking_user";
     readActions?: string[];
@@ -14,7 +14,7 @@ export type RuntimeWorkspacePassToolDefinition = McpToolDefinition & {
 };
 
 const READ_TOOLS = new Set([
-  "data_map_read", "ontology_read",
+  "data_map_read", "ontology_read", "ontology_data_read",
   "improvement_read",
   "mail_list", "mail_get", "mail_get_attachment",
   "models_list",
@@ -55,6 +55,9 @@ const ACTION_TOOLS = new Map<string, { readActions: string[]; writeActions: stri
 ]);
 
 const CAPACITY = new Map<string, RuntimeWorkspacePassToolDefinition["capacity"]>([
+  ["ontology_data_read", {group:"business_data",child:"ontology_records"}],
+  ["ontology_read", {group:"business_data",child:"ontology_records"}],
+  ["data_map_read", {group:"business_data",child:"ontology_records"}],
   ["models_list", { group: "ai_capacity", child: "models" }],
   ["tools_web_search", { group: "ai_capacity", child: "web" }],
   ["tools_web_reader", { group: "ai_capacity", child: "web" }],

@@ -12,3 +12,5 @@
 .ontology-contract summary { cursor: pointer; }
 .ontology-contract summary:focus-visible { outline: none; text-decoration: underline; text-decoration-color: var(--portal-focus-ring); }
 @media(max-width:600px) { .data-map-tabs { padding-inline: 16px; } .ontology-fields,.ontology-field-row { grid-template-columns: 1fr; } }
+.ontology-cell-value { display: block; max-width: 24rem; max-height: 8rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ontology-record-value { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 24rem; overflow: auto; }

@@ -4,13 +4,16 @@ import {HttpError,requireDb} from '../http.ts';
 import type {PagesContext} from '../env.ts';
 import {ontologyBody,exactKeys,modelKey} from './input.ts';
 import {encodeOntologyCursor,decodeOntologyCursor} from './cursor.ts';
+import type {createOntologySourceClient} from './sourceApp.ts';
+import {assertDatasetMapping,assertSourceMapping,mapSourceRecord} from './mapping.ts';
+import {encodeRecordCursor,decodeRecordCursor} from './recordCursor.ts';
 
 type Identity={id:string;role:string};
 type VersionRow={modelKey:string;version:number;definitionJson:string;changeNote:string;createdAt:string;digest:string;createdBy:string};
 const modelProjection='key,source_app_ref AS sourceAppRef,current_version AS version,label,updated_at AS updatedAt';
 const versionProjection='model_key AS modelKey,version,definition_json AS definitionJson,change_note AS changeNote,created_at AS createdAt,digest,actor_user_id AS createdBy';
 const version=(row:VersionRow):OntologyVersion=>({modelKey:row.modelKey,version:row.version,definition:JSON.parse(row.definitionJson),changeNote:row.changeNote,createdAt:row.createdAt,digest:row.digest,createdBy:row.createdBy});
-export function createOntologyApi(deps:{resolveCurrentUser(context:PagesContext):Promise<Identity>;resolveSource(context:PagesContext,appRef:string):Promise<unknown>}){
+export function createOntologyApi(deps:{resolveCurrentUser(context:PagesContext):Promise<Identity>;resolveSource(context:PagesContext,appRef:string):Promise<unknown>;records?:ReturnType<typeof createOntologySourceClient>}){
  async function identity(context:PagesContext){const user=await deps.resolveCurrentUser(context);if(!workspaceModulesFromEnv(context.env).includes('studio'))throw new HttpError(404,'ontology_module_disabled');return user;}
  async function readableModel(context:PagesContext,key:string){
   const row=await requireDb(context.env.DB).prepare(`SELECT ${modelProjection} FROM ontology_models WHERE key=? AND current_version>0`).bind(modelKey(key)).first<OntologyModel>();
@@ -18,6 +21,34 @@ export function createOntologyApi(deps:{resolveCurrentUser(context:PagesContext)
  }
  async function readVersion(context:PagesContext,key:string,number:number){const row=await requireDb(context.env.DB).prepare(`SELECT ${versionProjection} FROM ontology_versions WHERE model_key=? AND version=?`).bind(key,number).first<VersionRow>();if(!row)throw new HttpError(404,'ontology_version_not_found');return version(row);}
  return{
+  async sourceCatalog(context:PagesContext){
+   await identity(context);
+   const url=new URL(context.request.url);for(const name of url.searchParams.keys())if(name!=='app'||url.searchParams.getAll(name).length!==1)throw new HttpError(400,'ontology_input_invalid');
+   const ref=url.searchParams.get('app');if(!ref||ref.length>240)throw new HttpError(400,'ontology_source_invalid');
+   await deps.resolveSource(context,ref);
+   if(!deps.records)throw new HttpError(503,'ontology_source_unavailable');
+   return deps.records.catalog(context,ref);
+  },
+  async records(context:PagesContext,key:string){
+   const user=await identity(context),model=await readableModel(context,key),url=new URL(context.request.url);
+   for(const name of url.searchParams.keys())if(!['version','type','after','limit','id'].includes(name)||url.searchParams.getAll(name).length!==1)throw new HttpError(400,'ontology_input_invalid');
+   const number=Number(url.searchParams.get('version')),typeKey=url.searchParams.get('type');
+   if(!Number.isSafeInteger(number)||number<1||!typeKey)throw new HttpError(400,'ontology_input_invalid');
+   const revision=await readVersion(context,key,number),definition=revision.definition,type=definition.types.find(t=>t.key===typeKey);
+   if(!type)throw new HttpError(400,'ontology_type_not_found');
+   if(!definition.sourceBinding)throw new HttpError(409,'ontology_source_unbound');
+   if(!deps.records)throw new HttpError(503,'ontology_source_unavailable');
+   const id=url.searchParams.get('id'),cursor=url.searchParams.get('after'),limit=Number(url.searchParams.get('limit')??20);
+   if(id!==null&&(!id.trim()||id.length>256||cursor!==null||url.searchParams.has('limit'))||!Number.isInteger(limit)||limit<1||limit>50)throw new HttpError(400,'ontology_input_invalid');
+   const binding=JSON.stringify([user.id,key,revision.version,revision.digest,type.key,definition.sourceBinding]);
+   const after=cursor===null?undefined:await decodeRecordCursor(context.env.APPS_JWT_SECRET,binding,cursor);
+   const result=await deps.records.data(context,model.sourceAppRef,definition.sourceBinding,type.dataset,id===null?{after,limit}:{id});
+   assertDatasetMapping(type,result.dataset);
+   const records=result.records.map(record=>mapSourceRecord(definition,type,record));
+   const common={modelKey:key,version:revision.version,type:type.key,digest:revision.digest,binding:result.binding,observedAt:new Date().toISOString(),mappingVerified:true as const,relationshipsVerified:false as const,actionsExecutable:false as const};
+   if(id!==null)return {...common,record:records[0]};
+   return {...common,records,nextCursor:result.nextCursor===null?null:await encodeRecordCursor(context.env.APPS_JWT_SECRET,binding,result.nextCursor)};
+  },
   async list(context:PagesContext){
    const user=await identity(context),url=new URL(context.request.url),cursor=url.searchParams.get('after');
    const after=cursor?await decodeOntologyCursor(context.env.APPS_JWT_SECRET,user.id,cursor):'';
@@ -52,6 +83,7 @@ export function createOntologyApi(deps:{resolveCurrentUser(context:PagesContext)
    const replay=await db.prepare('SELECT model_key AS modelKey,version,definition_json AS definitionJson,change_note AS changeNote FROM ontology_versions WHERE actor_user_id=? AND request_key=?').bind(user.id,requestKey).first<{modelKey:string;version:number;definitionJson:string;changeNote:string}>();
    if(replay){if(replay.modelKey!==key||replay.version!==base+1||replay.definitionJson!==json||replay.changeNote!==changeNote)throw new HttpError(409,'idempotency_key_conflict');return{revision:await readVersion(context,key,replay.version),replayed:true};}
    if((existing?.version??0)!==base)throw new HttpError(409,'ontology_version_conflict');
+   if(definition.sourceBinding){if(!deps.records)throw new HttpError(503,'ontology_source_unavailable');assertSourceMapping(definition,await deps.records.catalog(context,definition.sourceAppRef));}
    await db.batch([
     db.prepare('INSERT INTO ontology_models(key,source_app_ref,current_version,label,updated_at) VALUES(?,?,0,?,?) ON CONFLICT(key) DO NOTHING').bind(key,definition.sourceAppRef,definition.label,now),
     db.prepare(`INSERT INTO ontology_versions(id,model_key,version,definition_json,digest,change_note,actor_user_id,request_key,created_at)

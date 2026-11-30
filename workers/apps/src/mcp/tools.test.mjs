@@ -72,6 +72,8 @@ describe("APPS MCP build tool contract", () => {
     assert.match(tar, /package\/dist\/directory\.js/);
     assert.match(tar, /class WorkspaceAuthDirectory/);
     assert.match(tar, /class WorkspaceMcpAuthorization/);
+    assert.match(tar, /package\/dist\/datasets\.js/);
+    assert.match(tar, /class WorkspaceDatasetService/);
   });
 
   it("exposes the APPS Skill lifecycle tools", () => {

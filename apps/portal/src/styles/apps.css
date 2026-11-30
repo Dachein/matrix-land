@@ -497,8 +497,10 @@ html[lang="zh-CN"] .portal-apps-kind-filter.segmentedControl > button:first-chil
 
 .portal-apps-surface .appsProductMain {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .portal-apps-surface .appsProductMain > div {
@@ -1198,8 +1200,13 @@ html[lang="zh-CN"] .portal-apps-kind-filter.segmentedControl > button:first-chil
 }
 
 .portal-apps-surface .assetReviewHero h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   margin-top: 5px;
   font-size: var(--fw-text-section);
+  overflow-wrap: anywhere;
 }
 
 .portal-apps-surface .appsProductHeroMeta {
@@ -1319,6 +1326,31 @@ html[lang="zh-CN"] .portal-apps-kind-filter.segmentedControl > button:first-chil
   align-content: stretch;
   overflow: hidden;
   padding-right: 0;
+}
+
+@media (max-height: 520px) {
+  .portal-apps-surface .appsDetailModal {
+    grid-template-rows: max-content max-content;
+    align-content: start;
+    overflow-y: auto;
+  }
+
+  .portal-apps-surface .appsDetailModal.withNestedScroll {
+    grid-template-rows: auto minmax(240px, 1fr);
+  }
+
+  .portal-apps-surface .appsDetailModal:not(.withNestedScroll) :is(.assetReviewBody, .assetReviewDetails, .appsDetailTabPanel) {
+    grid-template-rows: none;
+    grid-auto-rows: max-content;
+    overflow: visible;
+  }
+
+  .portal-apps-surface .appsDetailModal:not(.withNestedScroll) .appsDetailTabScroll {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+    scrollbar-gutter: auto;
+  }
 }
 
 .portal-apps-surface .appsDetailTabFooter {
@@ -4026,6 +4058,35 @@ html[lang="zh-CN"] .portal-apps-kind-filter.segmentedControl > button:first-chil
   .portal-apps-filter-group {
     justify-content: flex-start;
   }
+
+  .portal-apps-surface .appsProductRow {
+    grid-template-columns: 44px minmax(0, 1fr) 24px;
+    gap: var(--portal-space-3);
+  }
+
+  .portal-apps-surface .appsProductIcon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .portal-apps-surface .appsMatePanel .appsProductRow {
+    grid-template-columns: 56px minmax(0, 1fr) 24px;
+  }
+
+  .portal-apps-surface .appsProductIcon.mate {
+    width: 56px;
+    height: 56px;
+  }
+
+  .portal-apps-surface .appsProductStatus {
+    grid-column: 2;
+    justify-items: start;
+  }
+
+  .portal-apps-surface .appsProductChevron {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
 }
 
 @media (max-width: 1180px) {
@@ -4165,35 +4226,6 @@ html[lang="zh-CN"] .portal-apps-kind-filter.segmentedControl > button:first-chil
   .portal-apps-surface .segmentedControl {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .portal-apps-surface .appsProductRow {
-    grid-template-columns: 44px minmax(0, 1fr) 24px;
-    gap: var(--portal-space-3);
-  }
-
-  .portal-apps-surface .appsProductIcon {
-    width: 44px;
-    height: 44px;
-  }
-
-  .portal-apps-surface .appsMatePanel .appsProductRow {
-    grid-template-columns: 56px minmax(0, 1fr) 24px;
-  }
-
-  .portal-apps-surface .appsProductIcon.mate {
-    width: 56px;
-    height: 56px;
-  }
-
-  .portal-apps-surface .appsProductStatus {
-    grid-column: 2;
-    justify-self: start;
-  }
-
-  .portal-apps-surface .appsProductChevron {
-    grid-column: 3;
-    grid-row: 1 / span 2;
   }
 
   .portal-apps-surface .appsModalOverlay,

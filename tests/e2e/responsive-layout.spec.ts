@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { mockPortalApis } from "./fixtures/portalApi";
+import { fallbackPortal } from "../../src/shared/fallbackPortal";
 import { objectRef, type MapDetail, type MapPage } from "../../src/shared/dataMap";
 import type { ImprovementDetail } from "../../src/portal/improvements/api";
 
@@ -51,6 +52,68 @@ for (const locale of ["en", "zh-CN"]) {
     await expect(options).toHaveCount(0);
     await expect(status).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+}
+
+for (const [locale, width] of [["en", 320], ["zh-CN", 768], ["en", 1440]] as const) {
+  test(`Studio contains long App names and links at ${width}px in ${locale}`, async ({ page }) => {
+    const shortWindow = width === 320;
+    const name = "W".repeat(100);
+    const description = "https://workspace.example.invalid/" + "x".repeat(120);
+    await page.setViewportSize({ width, height: shortWindow ? 300 : 720 });
+    await page.addInitScript(value => localStorage.setItem("workspace-ai:locale", value), locale);
+    await mockPortalApis(page);
+    await page.route("**/api/apps/inventory", route => route.fulfill({
+      json: {
+        apps: [{
+          id: "layout-inventory-app", appCode: "layout-inventory", name, description,
+          type: "web", status: "provisioning", visibility: "private",
+          ownerUserId: fallbackPortal.currentUser.id, accessTargets: [], resources: [],
+          deployments: [], secrets: [], domains: [], updatedAt: "2026-11-30T00:00:00.000Z",
+          manifest: { email: { sending: { enabled: false }, routing: { enabled: false } } }
+        }],
+        skills: []
+      }
+    }));
+    await page.route("**/api/apps/apps/layout-inventory-app/source-snapshots", route => route.fulfill({
+      json: { sourceSnapshots: [] }
+    }));
+    await page.goto("/studio");
+    if (width === 1440) {
+      await page.getByRole("button", { name: "Open Live", exact: true }).click();
+      await expect(page.getByRole("complementary", { name: "Live platform rail" })).toBeVisible();
+    }
+
+    const row = page.getByRole("button", { name: new RegExp(name) });
+    await expect(row).toBeVisible();
+    await expect(row.getByText(name, { exact: true })).toBeVisible();
+    await expect(row.getByText(description, { exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(row.locator(".appsProductMain"));
+    await expectNoHorizontalOverflow(row);
+
+    await row.getByText(name, { exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: new RegExp(name) });
+    await expectInsideViewport(dialog);
+    await expect(dialog.getByRole("heading", { name, exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(dialog);
+    const appName = dialog.locator(".appsBasicInfoGrid").getByText(name, { exact: true });
+    const scrollPane = dialog.locator(".appsDetailTabScroll");
+    await expect.poll(() => scrollPane.evaluate(element => element.clientHeight)).toBeGreaterThanOrEqual(64);
+    await appName.evaluate(element => element.scrollIntoView({ block: "center" }));
+    await expect(appName).toBeInViewport({ ratio: 0.9 });
+    const edit = dialog.getByRole("button", { name: locale === "en" ? "Edit" : "编辑", exact: true });
+    await edit.scrollIntoViewIfNeeded();
+    await expectInsideViewport(edit);
+    await edit.click();
+    await expect(dialog.getByLabel(locale === "en" ? "App name" : "应用名称", { exact: true })).toHaveValue(name);
+
+    if (shortWindow) {
+      await dialog.getByRole("tab", { name: "Deployment history", exact: true }).click();
+      const history = dialog.getByRole("heading", { name: "Release and deployment history" });
+      await history.scrollIntoViewIfNeeded();
+      await expect(history).toBeInViewport();
+      await expectNoHorizontalOverflow(dialog);
+    }
   });
 }
 

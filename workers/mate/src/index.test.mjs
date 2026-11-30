@@ -1354,11 +1354,13 @@ describe("shared Mate Runtime", () => {
     assert.equal(bindings.appCalls.filter(call=>call.method==="POST").length,0);
   });
 
-  it("concludes a limited task on timeout even if its model adapter ignores abort", async t => {
-    const bindings=env();let finishModel;
-    bindings.LITELLM_SERVICE={fetch:request=>{bindings.modelCalls.push(request);return new Promise(resolve=>{finishModel=resolve;});}};
+  it("concludes a limited task on timeout even if its model adapter ignores abort", {timeout:5000}, async t => {
+    const bindings=env();let finishModel;const deadline=new AbortController();
+    // Expire only after entering the deliberately uncooperative model. A 30 ms
+    // wall-clock budget can expire during setup on a loaded CI runner instead.
+    bindings.LITELLM_SERVICE={fetch:request=>{bindings.modelCalls.push(request);return new Promise(resolve=>{finishModel=resolve;queueMicrotask(()=>deadline.abort(new DOMException('Test deadline reached','TimeoutError')));});}};
     const originalTimeout=AbortSignal.timeout;
-    t.mock.method(AbortSignal,"timeout",duration=>originalTimeout(duration===10000?30:duration));
+    t.mock.method(AbortSignal,"timeout",duration=>duration===10000?deadline.signal:originalTimeout(duration));
     const keepAlive=setTimeout(()=>{},2000);t.after(()=>clearTimeout(keepAlive));
     const task=(await (await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks",{method:"POST",body:{channel:"mate_call",instruction:"Read policy",executionLimits:{...defaultTaskExecutionLimits,timeoutSeconds:10}}}),bindings)).json()).task;
     const result=await handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks/${task.id}/run`,{method:"POST"}),bindings);

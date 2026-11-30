@@ -88,6 +88,7 @@ const PortalApps = portalAppsRoute.Component;
 const PortalKnowledge = portalKnowledgeRoute.Component;
 const PortalMcpHandbook = lazy(() => import("./routes/PortalMcpHandbook").then((module) => ({ default: module.PortalMcpHandbook })));
 const PortalToken = portalTokenRoute.Component;
+const PortalAdminPlugins = lazy(() => import("./routes/PortalAdminPlugins").then(module => ({ default: module.PortalAdminPlugins })));
 const PortalAdminGateway = lazy(() => import("./routes/PortalAdminGateway").then((module) => ({ default: module.PortalAdminGateway })));
 const PortalAdminUsers = lazy(() => import("./routes/PortalAdminUsers").then((module) => ({ default: module.PortalAdminUsers })));
 const PortalAdminKnowledge = lazy(() => import("./routes/PortalAdminKnowledge").then((module) => ({ default: module.PortalAdminKnowledge })));
@@ -309,6 +310,8 @@ export function PortalApp() {
       navigate({ page: "admin-backups" });
       return;
     }
+
+    if (target === "admin-plugins") { navigate({ page: "admin-plugins" }); return; }
 
     if (target === "admin-login-policy") {
       navigate({ page: "admin-login-policy" });
@@ -728,6 +731,10 @@ export function PortalApp() {
       );
     }
 
+    if (route.page === "admin-plugins") {
+      return <PortalRouteSuspense variant="admin"><PortalAdminPlugins key={catalog.currentUser.id + catalog.currentUser.role} catalog={catalog} /></PortalRouteSuspense>;
+    }
+
     if (route.page === "admin-login-policy") {
       return (
         <PortalRouteSuspense variant="admin">
@@ -857,7 +864,8 @@ function isPortalAdminPage(page: ReturnType<typeof usePortalRoute>["route"]["pag
     || page === "admin-mcp-connections"
     || page === "admin-hub-review"
     || page === "admin-backups"
-    || page === "admin-login-policy";
+    || page === "admin-login-policy"
+    || page === "admin-plugins";
 }
 
 function preloadPortalRoute(page: ReturnType<typeof usePortalRoute>["route"]["page"]): Promise<unknown> {

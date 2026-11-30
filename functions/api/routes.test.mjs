@@ -5,7 +5,7 @@ import { dispatchApiRoute } from "./routes.ts";
 
 function makeContext(method, path) {
   return {
-    env: { DB: "db", WORKSPACE_MODULES_JSON: JSON.stringify(["models","mate","knowledge","studio","connections","discussions","operations"]) },
+    env: { DB: path.startsWith("llm-gateway/admin/") ? {prepare(){return {bind(){return {first:async()=>null};}};}} : "db", WORKSPACE_MODULES_JSON: JSON.stringify(["models","mate","knowledge","studio","connections","discussions","operations"]) },
     request: new Request(`https://portal.test/api/${path}`, { method })
   };
 }

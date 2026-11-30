@@ -1,7 +1,7 @@
 export type PortalLandingSection = "home" | "discussions";
 export type PortalKnowledgeSection = "my" | "services" | "recent";
 export type PortalAdminSection = "tokens" | "allocations" | "usage";
-export type PortalNavKey = PortalLandingSection | "improvements" | "data-map" | "catalog" | "models" | "studio" | "mate" | "knowledge" | "connections" | "admin" | "admin-users" | "admin-knowledge" | "admin-mcp-connections" | "admin-hub-review" | "admin-backups" | "admin-login-policy";
+export type PortalNavKey = PortalLandingSection | "improvements" | "data-map" | "catalog" | "models" | "studio" | "mate" | "knowledge" | "connections" | "admin" | "admin-users" | "admin-knowledge" | "admin-mcp-connections" | "admin-hub-review" | "admin-backups" | "admin-login-policy" | "admin-plugins";
 export type PortalRoute =
   | { page: "landing"; section: PortalLandingSection }
   | { page: "post"; postId: string }
@@ -25,12 +25,13 @@ export type PortalRoute =
   | { page: "admin-hub-review" }
   | { page: "admin-backups" }
   | { page: "admin-login-policy" }
+  | { page: "admin-plugins" }
   | { page: "not-found" };
 
 const adminPaths = {
   "admin-users": "/admin/people", "admin-knowledge": "/admin/knowledge",
   "admin-mcp-connections": "/admin/integrations", "admin-hub-review": "/admin/publishing",
-  "admin-backups": "/admin/operations", "admin-login-policy": "/admin/identity"
+  "admin-backups": "/admin/operations", "admin-login-policy": "/admin/identity", "admin-plugins": "/admin/plugins"
 } as const;
 
 function coordinate(raw: string | null | undefined) {

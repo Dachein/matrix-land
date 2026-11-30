@@ -99,7 +99,7 @@ export function PortalShell({
   const { locale, t } = useI18n();
   const modules = useWorkspaceModules();
   const visible = (page: string) => { const module = portalPageModule(page); return !module || modules.includes(module); };
-  const adminMode = activeNav === "admin" || activeNav === "admin-users" || activeNav === "admin-knowledge" || activeNav === "admin-mcp-connections" || activeNav === "admin-hub-review" || activeNav === "admin-backups" || activeNav === "admin-login-policy";
+  const adminMode = activeNav === "admin" || activeNav === "admin-users" || activeNav === "admin-knowledge" || activeNav === "admin-mcp-connections" || activeNav === "admin-hub-review" || activeNav === "admin-backups" || activeNav === "admin-login-policy" || activeNav === "admin-plugins";
   const [menuOpen, setMenuOpen] = useState(false);
   const [liveCollapsed, setLiveCollapsed] = useState(() => (
     activeNav !== "mate" || window.matchMedia(LIVE_RAIL_COLLAPSE_QUERY).matches
@@ -339,6 +339,7 @@ export function PortalShell({
               {visible("admin-mcp-connections") && <RailButton active={activeNav === "admin-mcp-connections"} icon={<Radio size={16} />} label={t("portal.nav.mcpConnections")} onClick={() => navigate("admin-mcp-connections")} />}
               {visible("admin-hub-review") && <RailButton active={activeNav === "admin-hub-review"} icon={<ClipboardCheck size={16} />} label={t("portal.nav.hubReview")} onClick={() => navigate("admin-hub-review")} />}
               {visible("admin-backups") && <RailButton active={activeNav === "admin-backups"} icon={<DatabaseBackup size={16} />} label={t("portal.nav.dataBackups")} onClick={() => navigate("admin-backups")} />}
+              {visible("admin-plugins") && <RailButton active={activeNav === "admin-plugins"} icon={<Blocks size={16} />} label={t("admin.plugins.title")} onClick={() => navigate("admin-plugins")} />}
               {visible("admin-login-policy") && <RailButton active={activeNav === "admin-login-policy"} icon={<KeyRound size={16} />} label={t("portal.nav.loginEmailPolicy")} onClick={() => navigate("admin-login-policy")} />}
               {visible("admin") && <RailButton active={activeNav === "admin"} icon={<Gauge size={16} />} label={t("portal.nav.gatewayAdmin")} onClick={() => navigate("admin")} />}
             </nav>

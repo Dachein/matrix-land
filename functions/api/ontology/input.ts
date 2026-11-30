@@ -1,4 +1,8 @@
 import {HttpError} from '../http.ts';
+import type {PagesContext} from '../env.ts';
+export function relationshipContext(context:PagesContext):PagesContext{
+ return {...context,request:new Request(context.request,{signal:AbortSignal.any([context.request.signal,AbortSignal.timeout(25000)])}) as PagesContext['request']};
+}
 export async function ontologyBody(request:Request):Promise<Record<string,unknown>>{
  if(!request.headers.get('content-type')?.includes('application/json'))throw new HttpError(415,'json_required');
  const reader=request.body?.getReader();if(!reader)throw new HttpError(400,'ontology_input_invalid');

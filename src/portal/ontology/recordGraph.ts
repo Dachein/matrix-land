@@ -1,4 +1,4 @@
-import type {OntologyDetail,OntologyRecordDetail,OntologyRelationPage} from '../../shared/ontology';
+import type {OntologyDetail,OntologyRecordDetail,OntologyRelationPage,OntologyRecordAnchor,OntologyReferrerPage} from '../../shared/ontology';
 import {OntologyError} from './api.ts';
 
 export type RecordCoordinate = {
@@ -8,6 +8,19 @@ export type RecordCoordinate = {
   id: string;
   digest: string;
 };
+
+export function matchesRecordAnchor(anchor:OntologyRecordAnchor,selected:RecordCoordinate) {
+ return anchor.modelKey===selected.modelKey&&anchor.version===selected.version&&anchor.digest===selected.digest
+  &&anchor.id===selected.id&&anchor.type===selected.typeKey;
+}
+
+export function followReferringRecord(page:OntologyReferrerPage,anchor:RecordCoordinate,relation:string,expected:OntologyReferrerPage['referrer'],id:string):RecordCoordinate {
+ const {referrer}=page;
+ if(!matchesRecordAnchor(page.anchor,anchor)||page.relationKey!==relation||referrer.modelKey!==expected.modelKey
+  ||referrer.version!==expected.version||referrer.digest!==expected.digest||referrer.type.key!==expected.type.key
+  ||!page.records.some(record=>record[referrer.type.keyProperty]===id))throw new OntologyError(409,'ontology_relationship_changed');
+ return {modelKey:referrer.modelKey,version:referrer.version,digest:referrer.digest,typeKey:referrer.type.key,id};
+}
 
 export function matchesRecordCoordinate(
   detail: OntologyDetail, record: OntologyRecordDetail, coordinate: RecordCoordinate

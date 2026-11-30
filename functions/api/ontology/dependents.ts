@@ -10,10 +10,11 @@ type DependencyRow={
 /** The caller has already authorized the exact target model version. */
 export async function readOntologyDependents(
   context:PagesContext,userId:string,target:OntologyDependentsPage['target'],after:string|null,
-  authorize:(sourceAppRef:string)=>Promise<unknown>
+  authorize:(sourceAppRef:string)=>Promise<unknown>,
+  record?:{type:string;id:string;digest:string}
 ):Promise<OntologyDependentsPage> {
   const db=requireDb(context.env.DB);
-  const binding=JSON.stringify(['ontology-dependents',userId,target.modelKey,target.version]);
+  const binding=JSON.stringify(record?['ontology-incoming',userId,target.modelKey,target.version,record.type,record.id,record.digest]:['ontology-dependents',userId,target.modelKey,target.version]);
   let cursorKey='',cursorVersion=0;
   if(after!==null){
     const position=await decodeRecordCursor(context.env.APPS_JWT_SECRET,binding,after);
@@ -48,7 +49,8 @@ export async function readOntologyDependents(
       .filter(relation=>relation.targetModel?.key===target.modelKey&&relation.targetModel.version===target.version)
       .map(({key,label,fromType,fromProperty,toType})=>({key,label,fromType,fromProperty,toType}));
     if(relations.length===0)throw new HttpError(502,'ontology_dependency_invalid');
-    dependents.push({modelKey:row.modelKey,version:row.version,label:definition.label,isCurrent:row.currentVersion===row.version,relations});
+    const matching=record?relations.filter(relation=>relation.toType===record.type):relations;
+    if(matching.length)dependents.push({modelKey:row.modelKey,version:row.version,label:definition.label,isCurrent:row.currentVersion===row.version,relations:matching});
   }
   const last=page.at(-1);
   const nextCursor=rows.length>pageSize&&last

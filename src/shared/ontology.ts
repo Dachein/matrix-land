@@ -37,6 +37,14 @@ export type OntologySourceCatalog={appId:string;label:string;binding:OntologySou
 export type OntologyRecordPage={modelKey:string;version:number;type:string;digest:string;binding:OntologySourceBinding;observedAt:string;records:Record<string,unknown>[];nextCursor:string|null;mappingVerified:true;relationshipsVerified:false;actionsExecutable:false};
 export type OntologyRecordDetail=Omit<OntologyRecordPage,'records'|'nextCursor'>&{record:Record<string,unknown>};
 export type OntologyRelationPage={modelKey:string;version:number;relationKey:string;source:{type:string;id:string;binding:OntologySourceBinding};target:{modelKey:string;version:number;digest:string;type:OntologyDefinition['types'][number];binding:OntologySourceBinding};observedAt:string;records:Record<string,unknown>[];nextCursor:string|null;mappingVerified:true;verification:'returned-target-records-only';actionsExecutable:false};
+export type OntologyRecordAnchor={modelKey:string;version:number;digest:string;type:string;id:string};
+export type OntologyIncomingPage={anchor:OntologyRecordAnchor;local:OntologyDependentVersion|null;dependents:OntologyDependentVersion[];nextCursor:string|null};
+export type OntologyReferrerPage={
+ anchor:OntologyRecordAnchor;relationKey:string;
+ referrer:{modelKey:string;version:number;digest:string;type:OntologyDefinition['types'][number];binding:OntologySourceBinding};
+ observedAt:string;records:Record<string,unknown>[];nextCursor:string|null;
+ mappingVerified:true;verification:'returned-referring-records-only';actionsExecutable:false;
+};
 export type OntologyModel={key:string;label:string;sourceAppRef:string;version:number;updatedAt:string};
 export type OntologyVersion={modelKey:string;version:number;definition:OntologyDefinition;changeNote:string;createdAt:string;digest:string;createdBy:string};
 export type OntologyPage={models:OntologyModel[];nextCursor:string|null;canPublish:boolean};

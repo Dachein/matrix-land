@@ -1,14 +1,15 @@
-import {ontologyDefinitionSchema,validateOntologyRecord,type OntologyModel,type OntologyVersion,type OntologyDetail} from '../../../src/shared/ontology.ts';
+import {ontologyDefinitionSchema,validateOntologyRecord,type OntologyModel,type OntologyVersion,type OntologyDetail,type OntologyIncomingPage} from '../../../src/shared/ontology.ts';
 import {workspaceModulesFromEnv} from '../../../src/shared/workspaceModules.ts';
 import {HttpError,requireDb} from '../http.ts';
 import type {PagesContext} from '../env.ts';
-import {ontologyBody,exactKeys,modelKey} from './input.ts';
+import {ontologyBody,exactKeys,modelKey,relationshipContext} from './input.ts';
 import {encodeOntologyCursor,decodeOntologyCursor} from './cursor.ts';
 import type {createOntologySourceClient} from './sourceApp.ts';
 import {assertDatasetMapping,assertSourceMapping,mapSourceRecord} from './mapping.ts';
 import {encodeRecordCursor,decodeRecordCursor} from './recordCursor.ts';
 import {readOntologyRelationship} from './relationships.ts';
 import {readOntologyDependents} from './dependents.ts';
+import {readOntologyReferrers,verifyRelationshipAnchor} from './referrers.ts';
 
 type Identity={id:string;role:string};
 type VersionRow={modelKey:string;version:number;definitionJson:string;changeNote:string;createdAt:string;digest:string;createdBy:string};
@@ -22,7 +23,39 @@ export function createOntologyApi(deps:{resolveCurrentUser(context:PagesContext)
   if(!row)throw new HttpError(404,'ontology_not_found');await deps.resolveSource(context,row.sourceAppRef);return row;
  }
  async function readVersion(context:PagesContext,key:string,number:number){const row=await requireDb(context.env.DB).prepare(`SELECT ${versionProjection} FROM ontology_versions WHERE model_key=? AND version=?`).bind(key,number).first<VersionRow>();if(!row)throw new HttpError(404,'ontology_version_not_found');return version(row);}
+ function positiveVersion(value:string|null){
+  if(!value||!(/^[1-9]\d{0,5}$/).test(value)||Number(value)>100000)throw new HttpError(400,'ontology_version_invalid');
+  return Number(value);
+ }
+ async function incomingAnchor(context:PagesContext,key:string,params:URLSearchParams,extra:string[]=[]){
+  const user=await identity(context);
+  for(const name of params.keys())if(!['version','type','id','after',...extra].includes(name)||params.getAll(name).length!==1)throw new HttpError(400,'ontology_input_invalid');
+  const selected=positiveVersion(params.get('version')),type=params.get('type'),id=params.get('id');
+  if(!type||!id?.trim()||id.length>256)throw new HttpError(400,'ontology_input_invalid');
+  const model=await readableModel(context,key),revision=await readVersion(context,key,selected);
+  if(!deps.records)throw new HttpError(503,'ontology_source_unavailable');
+  const anchor=await verifyRelationshipAnchor(context,deps.records,revision,type,id);
+  return {userId:user.id,model,revision,anchor,reader:deps.records};
+ }
  return{
+  async incoming(input:PagesContext,key:string):Promise<OntologyIncomingPage>{
+   const context=relationshipContext(input),params=new URL(context.request.url).searchParams;
+   const {userId,model,revision,anchor}=await incomingAnchor(context,key,params);
+   const relations=revision.definition.relations.filter(item=>!item.targetModel&&item.toType===anchor.type)
+    .map(({key,label,fromType,fromProperty,toType})=>({key,label,fromType,fromProperty,toType}));
+   const local=relations.length?{modelKey:key,version:revision.version,label:revision.definition.label,isCurrent:model.version===revision.version,relations}:null;
+   const {dependents,nextCursor}=await readOntologyDependents(context,userId,anchor,params.get('after'),app=>deps.resolveSource(context,app),anchor);
+   return {anchor,local,dependents,nextCursor};
+  },
+  async referrers(input:PagesContext,key:string){
+   const context=relationshipContext(input),params=new URL(context.request.url).searchParams;
+   const {userId,revision,anchor,reader}=await incomingAnchor(context,key,params,['source','sourceVersion','relation']);
+   const sourceKey=modelKey(params.get('source')??''),sourceVersion=positiveVersion(params.get('sourceVersion'));
+   const relationKey=modelKey(params.get('relation')??'');
+   if(sourceKey!==key)await readableModel(context,sourceKey);
+   const sourceRevision=sourceKey===key&&sourceVersion===anchor.version?revision:await readVersion(context,sourceKey,sourceVersion);
+   return readOntologyReferrers({context,userId,anchor,revision:sourceRevision,relationKey,after:params.get('after'),source:reader});
+  },
   async dependents(context:PagesContext,key:string){
    const user=await identity(context);
    const params=new URL(context.request.url).searchParams;

@@ -22,7 +22,7 @@ const dataScope='workspace:ontology:data:read';
 async function fixture(t){
  const auth=new TestD1('workers/auth/db/schema.sql'),apps=new TestD1('schemas/apps/0001_initial.sql'),core=new TestD1('schemas/core/0004_improvements.sql');t.after(()=>[auth,apps,core].forEach(db=>db.database.close()));
  core.database.exec("CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,status TEXT);INSERT INTO users VALUES('portal-alice','alice@example.test','active'),('bob','bob@example.test','active');");
- for(const name of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0007_ontology_contracts.sql'])core.database.exec(readFileSync('schemas/core/'+name,'utf8'));
+ for(const name of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0007_ontology_contracts.sql','0014_ontology_reverse_dependencies.sql'])core.database.exec(readFileSync('schemas/core/'+name,'utf8'));
  core.database.exec(readFileSync('schemas/core/0001_initial.sql','utf8').match(/CREATE TABLE activity_events \([\s\S]*?\n\);/)[0]);
  await bindImprovementSubject(core,'auth-alice','portal-alice');
  const authEnv={AUTH_DB:auth,AUTH_ISSUER:'https://auth.test',AUTH_JWT_SECRET:'auth-test-key-at-least-32-characters',AUTH_SERVICE_TOKEN:'admin-service',MCP_INTROSPECTION_TOKEN:'broker-service',MATE_RUNTIME_AUTH_SERVICE_TOKEN:'runtime-auth-service',AUTH_RESOURCE_INTROSPECTION_TOKEN:'source-introspection',MCP_ACCESS_JWT_SECRET:'mcp-test-key-at-least-32-characters',MCP_RESOURCE_URL:'https://mcp.test',WORKSPACE_ORG_ID:'org',RESOURCE_TOKEN_TTL_SECONDS:'120'};
@@ -107,4 +107,19 @@ test('MCP follows only a declared relationship with business-data scope and curr
  await assert.rejects(()=>callPublicMcpTool('ontology_data_read',args,f.env,{...f.principal,scopes:['workspace:ontology:read']}),{status:403});
  await assert.rejects(()=>callPublicMcpTool('ontology_data_read',{...args,targetId:'b'},f.env,f.principal),{status:400});
  f.denied.add('auth-alice');await assert.rejects(()=>callPublicMcpTool('ontology_data_read',args,f.env,f.principal),{status:404});
+});
+
+test('MCP discovers and checks incoming references with the actual Auth subject and immutable source',async t=>{
+ const f=await fixture(t);
+ const incoming=await f.call({action:'incoming',id:'a'});
+ assert.deepEqual(incoming.local.relations.map(relation=>relation.key),['self']);
+ const input={action:'referrers',source:'crm_model',sourceVersion:1,relation:'self',id:'a'};
+ const result=await f.call(input);
+ assert.deepEqual(result.records,[{id:'a',name:'Alice customer'}]);
+ assert.equal(result.verification,'returned-referring-records-only');
+ assert.ok(f.mintBodies.every(body=>body.principal.sub==='auth-alice'&&body.mcpBrokered===true));
+ await assert.rejects(f.call(input,{...f.principal,scopes:['workspace:ontology:read']}),{status:403});
+ await assert.rejects(f.call({...input,sourceUrl:'https://unrelated.test'}),{status:400});
+ f.core.database.prepare("UPDATE test_customers SET owner='bob' WHERE customer_id='a'").run();
+ await assert.rejects(f.call(input),{status:404});
 });

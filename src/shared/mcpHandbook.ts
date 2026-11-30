@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.10.0";
+export const WORKSPACE_MCP_VERSION = "4.11.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -268,7 +268,7 @@ const PRE_V1_CAPABILITY_PACKS: Array<
 
 const CAPABILITY_PACKS: Array<Omit<McpHandbookCapabilityPack, "count">> = [
   {id:"data-map",group:"data-map",namespace:"data-map",title:"Data map",titleZh:"数据地图",description:"Explore authorized objects, verified relationships and versioned business model contracts.",descriptionZh:"探索有权访问的对象、已核验关系和版本化业务模型契约。",toolNames:["data_map_read","ontology_read","ontology_data_read"]},
-  {id:"improvements",group:"improvements",namespace:"improvements",title:"Continuous improvement",titleZh:"持续改进",description:"Record private feedback, draft acceptance criteria, consolidate duplicates, and hand off candidates for user-confirmed verification.",descriptionZh:"记录私有反馈、起草验收标准、归并重复事项，并将候选代码交给用户确认后验证。",toolNames:["improvement_read","improvement_submit","improvement_propose","improvement_merge","improvement_deliver","improvement_submit_candidate"]},
+  {id:"improvements",group:"improvements",namespace:"improvements",title:"Continuous improvement",titleZh:"持续改进",description:"Record private feedback, draft acceptance criteria, consolidate duplicates, find linked Agent executions, and hand off candidates for user-confirmed verification.",descriptionZh:"记录私有反馈、起草验收标准、归并重复事项、查找关联的 Agent 执行，并将候选代码交给用户确认后验证。",toolNames:["improvement_read","improvement_submit","improvement_propose","improvement_merge","improvement_deliver","improvement_submit_candidate"]},
   {
     id: "forum",
     group: "forum-hub",
@@ -342,8 +342,8 @@ const CAPABILITY_PACKS: Array<Omit<McpHandbookCapabilityPack, "count">> = [
     group: "apps",
     title: "Mate management",
     titleZh: "Mate 管理",
-    description: "Create and maintain Mates, review and publish immutable definitions, and invoke current-user Tasks.",
-    descriptionZh: "创建和维护 Mate，评审并发布不可变定义，以及调用当前用户的 Task。",
+    description: "Create and maintain Mates, review and publish immutable definitions, invoke current-user Tasks, and read their collaboration evidence.",
+    descriptionZh: "创建和维护 Mate，评审并发布不可变定义，调用当前用户的 Task 并读取其协作证据。",
     toolNames: ["mate_builder_read", "mate_builder_write", "mate_call"]
   },
   {
@@ -634,6 +634,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 ];
 
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
+  {version:"4.11.0",releasedAt:"2026-11-30",changes:["Use improvement_read executions to locate an admitted Runtime task, then mate_call collaboration to read its coordinator, worker summaries and shared budget under current access."],changesZh:["用 improvement_read 的 executions 查找已准入的 Runtime 任务，再用 mate_call 的 collaboration 按当前权限查看协调者、执行者摘要和共享预算。"]},
   {version:"4.10.0",releasedAt:"2026-11-30",changes:["ontology_read adds dependents to find authorized models and historical versions that explicitly reference a given version."],changesZh:["ontology_read 新增 dependents，查询有权查看且显式引用指定版本的模型与历史版本。"]},
   {version:"4.9.0",releasedAt:"2026-11-30",changes:["Submit a private Worker candidate and share its review link. With improvement_read, read confirmed cases and platform results for the user’s task. The user controls execution and acceptance."],changesZh:["提交私有 Worker 候选包并分享审阅链接。通过 improvement_read 查看本人任务的已确认用例及平台结果。执行和验收由用户决定。"]},
   {version:"4.8.0",releasedAt:"2026-11-30",changes:["data_map_read adds business models and immutable model versions, including source App and pinned cross-model links. Model metadata requires both workspace:data-map:read and workspace:ontology:read. The map does not read business records or execute actions."],changesZh:["data_map_read 新增业务模型及不可覆盖的模型版本，可浏览来源应用和固定版本的跨模型连接。模型元数据同时需要 workspace:data-map:read 与 workspace:ontology:read；地图不读取业务记录或执行动作。"]},

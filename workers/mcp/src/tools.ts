@@ -4,7 +4,7 @@ import { callImprovementTool } from './execution/improvements.ts';
 import { callMailRuntime } from "./execution/clients/mail.ts";
 import { callKnowledgeWorkerJson, callKnowledgeWorkerRaw } from "./execution/clients/knowledge.ts";
 import { callAppsWorker, downloadCurrentAppsSource } from "./execution/clients/apps.ts";
-import { callMateRuntime } from "./execution/clients/mateRuntime.ts";
+import { callMateRuntime, readMateCollaboration } from "./execution/clients/mateRuntime.ts";
 import { listForumCategories } from "./execution/forum/categories.ts";
 import { beginUpload, finalizeUpload, uploadForumMedia } from "./execution/forum/media.ts";
 import { getForumTopic, searchForumTopics } from "./execution/forum/reads.ts";
@@ -158,7 +158,7 @@ export async function callMcpTool(
 ) {
   if (['ontology_list','ontology_get','ontology_validate','ontology_dependents','ontology_records','ontology_record','ontology_related_records'].includes(name)) return callOntologyTool(name,args,env,principal);
   if (['data_map_schema','data_map_list','data_map_get'].includes(name)) return callDataMapTool(name,args,env,principal);
-  if (['improvement_list','improvement_get','improvement_submit','improvement_propose','improvement_merge','improvement_deliveries','improvement_deliver','improvement_verifications','improvement_verification_result','improvement_submit_candidate'].includes(name)) return callImprovementTool(name,args,env,principal,requestId);
+  if (['improvement_list','improvement_get','improvement_executions','improvement_submit','improvement_propose','improvement_merge','improvement_deliveries','improvement_deliver','improvement_verifications','improvement_verification_result','improvement_submit_candidate'].includes(name)) return callImprovementTool(name,args,env,principal,requestId);
   if (isRemovedPublicTool(name)) {
     throw new HttpError(404, "unknown_mcp_tool");
   }
@@ -837,6 +837,11 @@ export async function callMcpTool(
     const mateId=requireArg(args.mateId,"missing_mate_id");
     const taskId=requireArg(args.taskId,"missing_mate_task_id");
     return callMateRuntime(env,principal,mateId,`/tasks/${encodeURIComponent(taskId)}/receipt`,{method:"POST"});
+  }
+  if (name === "mate_call_collaboration") {
+    assertScope(principal, APPS_MATE_READ_SCOPES);
+    return readMateCollaboration(env, principal, requireArg(args.mateId, "missing_mate_id"),
+      requireArg(args.taskId, "missing_mate_task_id"));
   }
   if (name === "mate_call_follow") {
     assertScope(principal, APPS_MATE_READ_SCOPES);

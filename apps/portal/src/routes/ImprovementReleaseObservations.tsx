@@ -4,7 +4,7 @@ import { FeedbackNotice } from '../../../../src/portal/components/FeedbackNotice
 import { FormField, SelectInput, TextArea } from '../../../../src/portal/components/FormField';
 import { useDeliveryI18n } from '../../../../src/portal/i18n/useDeliveryI18n';
 import { ImprovementError } from '../../../../src/portal/improvements/api';
-import type { AppReleaseEvidence, ReleaseObservationInput, ReleaseObservationView } from '../../../../src/shared/improvementRelease';
+import type { AppReleaseEvidence, ReleaseFollowUp, ReleaseFollowUps, ReleaseObservationInput, ReleaseObservationView } from '../../../../src/shared/improvementRelease';
 import { objectRef } from '../../../../src/shared/dataMap';
 import { portalRoutePath } from '../routing/portalRoutes';
 
@@ -118,6 +118,11 @@ export function ImprovementReleaseObservations({signalId, deliveryRevision, disa
           {index===0 && view.latestReleaseStatus && <p>{t(view.latestReleaseStatus==='published'?'releasePublished':'releaseSuperseded')}</p>}
           <p className="improvement-copy">{entry.evidence}</p>
           <ButtonLink size="compact" href={portalRoutePath({page: 'data-map', ref: objectRef({kind: 'release_observation', id: entry.id})})}>{t('releaseMap')}</ButtonLink>
+          {index === 0 && view.followUps && <div className="release-follow-ups">
+            <h5>{t('releaseFollowUpTitle')}</h5>
+            <ReleaseFollowUpsSummary results={view.followUps} />
+          </div>}
+          {index > 0 && view.followUps && <HistoricalReleaseFollowUps signalId={signalId} observationId={entry.id} />}
         </li>
       )}</ol>}
       {view.nextBefore && <Button size="compact" disabled={unavailable} onClick={() => setBefore(view.nextBefore!)}>{t('more')}</Button>}
@@ -137,4 +142,53 @@ export function ImprovementReleaseObservations({signalId, deliveryRevision, disa
       </form>}
     </>}
   </section>;
+}
+
+function HistoricalReleaseFollowUps({signalId, observationId}: {signalId: string; observationId: string}) {
+  const {t} = useDeliveryI18n();
+  const [open, setOpen] = useState(false);
+  const [results, setResults] = useState<ReleaseFollowUps>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void releaseRequest<ReleaseFollowUps>(signalId, '/' + encodeURIComponent(observationId) + '/follow-ups', {signal: controller.signal})
+      .then(value => { if (!controller.signal.aborted) setResults(value); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [open, signalId, observationId]);
+  return <details className="release-follow-ups" onToggle={event => {
+    if (!event.currentTarget.open) {
+      setResults(undefined);
+      setFailed(false);
+    }
+    setOpen(event.currentTarget.open);
+  }}>
+    <summary>{t('releaseFollowUpTitle')}</summary>
+    {open && (failed ? <FeedbackNotice tone="error">{t('releaseFollowUpError')}</FeedbackNotice>
+      : results ? <ReleaseFollowUpsSummary results={results} />
+        : <FeedbackNotice tone="loading">{t('releaseFollowUpLoading')}</FeedbackNotice>)}
+  </details>;
+}
+
+function ReleaseFollowUpsSummary({results}: {results: ReleaseFollowUps}) {
+  const {t, locale} = useDeliveryI18n();
+  function group(title: string, reports: ReleaseFollowUp[], more: boolean) {
+    if (!reports.length) return null;
+    return <>
+      <strong>{title}</strong>
+      <ul>{reports.map(report => <li key={report.id}>
+        <ButtonLink size="compact" href={portalRoutePath({page: 'improvements', signalId: report.id})}>{report.title}</ButtonLink>
+        <time dateTime={report.receivedAt}>{new Date(report.receivedAt).toLocaleString(locale)} · {t(report.source === 'forum' ? 'releaseFollowUpForum' : report.source)}</time>
+      </li>)}</ul>
+      {more && <small>{t('releaseFollowUpMore')}</small>}
+    </>;
+  }
+  return <>
+    <p>{t('releaseFollowUpHelp')}</p>
+    {results.through && <p>{t('releaseFollowUpThrough')} <time dateTime={results.through}>{new Date(results.through).toLocaleString(locale)}</time></p>}
+    {group(t('releaseFollowUpRelated'), results.related, results.moreRelated)}
+    {group(t('releaseFollowUpSameApp'), results.sameApp, results.moreSameApp)}
+    {!results.related.length && !results.sameApp.length && <p>{t('releaseFollowUpEmpty')}</p>}
+  </>;
 }

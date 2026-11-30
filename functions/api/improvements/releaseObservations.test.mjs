@@ -26,7 +26,7 @@ async function fixture(t) {
   const core=new TestD1('schemas/core/0004_improvements.sql'), apps=new TestD1('schemas/apps/0001_initial.sql');
   t.after(()=>{core.database.close();apps.database.close();});
   core.database.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY,status TEXT NOT NULL DEFAULT 'active');INSERT INTO users(id) VALUES('alice'),('bob');");
-  for(const file of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql','0016_improvement_release_observations.sql','0017_release_observation_map_index.sql']){
+  for(const file of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql','0016_improvement_release_observations.sql','0017_release_observation_map_index.sql','0019_improvement_release_follow_ups.sql']){
     core.database.exec(readFileSync('schemas/core/'+file,'utf8'));
   }
   for(const appId of ['studio','other']){
@@ -69,7 +69,7 @@ async function fixture(t) {
     return handleAppsWorkerRequest(request,env,{waitUntil(){}});
   });
   const payload=acceptanceId=>({acceptanceId,deploymentId:'dp-live',outcome:'improved',evidence:'Empty inbox opened twice after the release.'});
-  return {core,apps,env,api,dataMapApi,resolveCurrentUser,ctx,signal,reads,reviews,payload,submitted,beforeRead:callback=>{beforeRead=callback}};
+  return {core,apps,env,api,dataMapApi,improvements,resolveCurrentUser,ctx,signal,reads,reviews,payload,submitted,beforeRead:callback=>{beforeRead=callback}};
 }
 
 test('the map traces accepted feedback and the task in both directions to the exact released deployment',async t=>{
@@ -224,4 +224,91 @@ test('observation pages are bounded and reject conflicting deployment metadata',
   assert.deepEqual(page.observations.map(row=>row.revision),[2,1]);assert.equal(page.nextBefore,null);
   f.apps.database.exec("UPDATE apps_app_source_versions SET artifact_sha256='" + 'b'.repeat(64) + "'");
   await assert.rejects(f.api.read(f.ctx(),f.signal.id),{status:502,message:'release_source_invalid'});
+});
+
+test('follow-ups track receipt windows and move an App report into the related list when merged', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: new Date(timestamp)});
+  const f = await fixture(t);
+  const create = async (title, subjectType='app', subjectId='studio', options={}) =>
+    (await f.improvements.create(f.ctx({title, description:'Private feedback body', subjectType, subjectId}, options))).signal;
+  const merge = (id, targetId=f.signal.id) => f.improvements.merge(f.ctx({targetId, reason:'Private merge rationale'}),id);
+  const old = await create('Received before observation');
+  const acceptance = await f.reviews('accepted',1);
+  t.mock.timers.tick(1000);
+  const first = await f.api.submit(f.ctx(f.payload(acceptance.eventId)),f.signal.id);
+  const sameInstant = await create('Same instant as observation');
+  t.mock.timers.tick(1000);
+  const candidate = await create('Inbox reload still fails');
+  const forum = await create('Forum help request','workspace','current');
+  f.core.database.prepare('UPDATE improvement_signals SET intake_context_json=? WHERE id=?')
+    .run(JSON.stringify({eventKind:'forum.feedback.created',topicId:'private-forum-id'}),forum.id);
+  const runtime = createImprovementsApi({resolveCurrentUser:f.resolveCurrentUser, intake:{kind:'runtime', context:{eventKind:'runtime.run.failed',runId:'private-run-id'}}});
+  const {signal: failure} = await runtime.create(f.ctx({title:'Agent run failed',description:'Private run body',subjectType:'agent',subjectId:'private-agent-id'}));
+  const otherApp = await create('Other App issue','app','other');
+  const otherUser = await create('Other user issue','app','studio',{user:'bob'});
+  for (const id of [old.id, sameInstant.id, forum.id, failure.id, otherApp.id]) await merge(id);
+  const alreadyGrouped = await create('Feedback already merged elsewhere');
+  const otherGroup = await create('Separate group','workspace','current');
+  await merge(alreadyGrouped.id, otherGroup.id);
+
+  const latest = await f.api.read(f.ctx(),f.signal.id);
+  assert.equal(latest.followUps.through,null);
+  assert.deepEqual(latest.followUps.sameApp,[{id:candidate.id,title:candidate.title,receivedAt:candidate.createdAt,source:'portal'}]);
+  assert.deepEqual(new Set(latest.followUps.related.map(item => item.source)),new Set(['forum','runtime']));
+  assert.doesNotMatch(JSON.stringify(latest.followUps),/Private|private-|Other App|Other user|Same instant|Received before|already merged/);
+  assert.equal(latest.followUps.sameApp.some(item => item.id === otherUser.id),false);
+  await merge(candidate.id);
+  const updated=await f.api.followUps(f.ctx(),f.signal.id,first.id);
+  assert.deepEqual(updated.sameApp,[]);
+  assert.equal(updated.related.some(item=>item.id===candidate.id),true);
+
+  t.mock.timers.tick(1000);
+  await f.api.submit(f.ctx(f.payload(acceptance.eventId)),f.signal.id);
+  const onBoundary = await create('Received as the window closed');
+  t.mock.timers.tick(1000);
+  const after = await create('Received in next window');
+  const path = 'improvements/'+f.signal.id+'/release-observations/'+first.id+'/follow-ups';
+  const response = await dispatchImprovementRoutes(f.ctx(),{improvementReleaseObservationsApi:f.api},path);
+  assert.equal(response.headers.get('cache-control'),'private, no-store');
+  const historical = await response.json();
+  assert.equal(historical.through,onBoundary.createdAt);
+  assert.deepEqual(historical.sameApp.map(item=>item.id),[onBoundary.id]);
+  const current = (await f.api.read(f.ctx(),f.signal.id)).followUps;
+  assert.deepEqual(current.sameApp.map(item=>item.id),[after.id]);
+  assert.deepEqual(current.related,[]);
+});
+
+test('follow-up lists are bounded and reject inaccessible or changed release evidence', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: new Date(timestamp)});
+  const f = await fixture(t), acceptance = await f.reviews('accepted',1);
+  const receipt = await f.api.submit(f.ctx(f.payload(acceptance.eventId)),f.signal.id);
+  const read = (context=f.ctx(), observationId=receipt.id) => f.api.followUps(context,f.signal.id,observationId);
+  assert.deepEqual(await read(),{through:null,related:[],sameApp:[],moreRelated:false,moreSameApp:false});
+  for (let index=0; index<7; index++) {
+    t.mock.timers.tick(1000);
+    await f.improvements.create(f.ctx({title:'App '+index,description:'Body',subjectType:'app',subjectId:'studio'}));
+    const {signal} = await f.improvements.create(f.ctx({title:'Linked '+index,description:'Body'}));
+    await f.improvements.merge(f.ctx({targetId:f.signal.id,reason:'Same issue'}),signal.id);
+  }
+  const result = await read();
+  assert.deepEqual(result.related.map(item=>item.title),['Linked 6','Linked 5','Linked 4','Linked 3','Linked 2']);
+  assert.deepEqual(result.sameApp.map(item=>item.title),['App 6','App 5','App 4','App 3','App 2']);
+  assert.equal(result.moreRelated,true);assert.equal(result.moreSameApp,true);
+
+  const calls=f.reads.length;
+  await assert.rejects(read(f.ctx(undefined,{user:''})),{status:401});
+  await assert.rejects(read(f.ctx(undefined,{user:'bob'})),{status:404});
+  await assert.rejects(read(f.ctx(),crypto.randomUUID()),{status:404});
+  assert.equal(f.reads.length,calls);
+  f.apps.database.exec("UPDATE apps_apps SET owner_user_id='bob' WHERE id='studio'");
+  await assert.rejects(read(),{status:404});
+  f.apps.database.exec("UPDATE apps_apps SET owner_user_id='alice' WHERE id='studio'");
+  f.apps.database.prepare("UPDATE apps_app_source_versions SET artifact_sha256=?").run('b'.repeat(64));
+  await assert.rejects(read(),{status:502,message:'release_source_invalid'});
+  f.apps.database.prepare("UPDATE apps_app_source_versions SET artifact_sha256=?").run(digest);
+
+  const {signal: target} = await f.improvements.create(f.ctx({title:'Canonical',description:'Body'}));
+  await f.improvements.merge(f.ctx({targetId:target.id,reason:'Consolidate'}),f.signal.id);
+  assert.equal((await f.api.read(f.ctx(),f.signal.id)).followUps,null);
+  await assert.rejects(read(),{status:404});
 });

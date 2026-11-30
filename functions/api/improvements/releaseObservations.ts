@@ -1,4 +1,4 @@
-import { appReleaseEvidenceSchema, releaseCoordinate, releaseObservationInputSchema, type ReleaseObservation, type ReleaseObservationView } from '../../../src/shared/improvementRelease.ts';
+import { appReleaseEvidenceSchema, releaseCoordinate, releaseObservationInputSchema, type ReleaseFollowUp, type ReleaseFollowUps, type ReleaseObservation, type ReleaseObservationView } from '../../../src/shared/improvementRelease.ts';
 import type { PagesContext } from '../env.ts';
 import { HttpError, requireDb } from '../http.ts';
 import { body, requestKey } from './service.ts';
@@ -13,6 +13,54 @@ type Row = {
   id: string; task_id: string; acceptance_id: string; delivery_id: string; acceptance_revision: number; revision: number;
   input_json: string; release_json: string; created_at: string;
 };
+
+const followUpLimit = 5;
+const followUpSource = `CASE
+  WHEN NOT json_valid(s.intake_context_json) THEN s.intake_kind
+  WHEN json_extract(s.intake_context_json,'$.eventKind')='forum.feedback.created' THEN 'forum'
+  ELSE s.intake_kind END`;
+const followUpJson = "json_group_array(json_object('id',id,'title',title,'receivedAt',created_at,'source',source))";
+
+async function readFollowUps(db: D1Database, userId: string, signalId: string, taskId: string, entry: ReleaseObservation): Promise<ReleaseFollowUps | null> {
+  // Use the time each report was received as the feedback window boundary.
+  // Both lists use one snapshot so a report moving between them appears once.
+  const row = await db.prepare(`
+    WITH boundary AS (
+      SELECT (
+        SELECT created_at FROM improvement_release_observations
+        WHERE task_id=? AND author_user_id=? AND revision>? ORDER BY revision LIMIT 1
+      ) AS through
+      WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND status='active')
+        AND NOT EXISTS(SELECT 1 FROM improvement_merges WHERE source_signal_id=?)
+    )
+    SELECT through,
+      (SELECT ${followUpJson} FROM (
+        SELECT s.id, s.title, s.created_at, ${followUpSource} AS source
+        FROM improvement_merges m JOIN improvement_signals s ON s.id=m.source_signal_id
+        WHERE m.target_signal_id=? AND m.author_user_id=? AND s.author_user_id=?
+          AND (s.subject_type IN ('workspace','agent') OR (s.subject_type='app' AND s.subject_id=?))
+          AND s.created_at>? AND s.created_at<=COALESCE(boundary.through,'9999-12-31T23:59:59.999Z')
+        ORDER BY s.created_at DESC, s.id DESC LIMIT ?
+      )) AS related,
+      (SELECT ${followUpJson} FROM (
+        SELECT s.id, s.title, s.created_at, ${followUpSource} AS source FROM improvement_signals s
+        WHERE s.subject_type='app' AND s.author_user_id=? AND s.subject_id=? AND s.id<>?
+          AND s.created_at>? AND s.created_at<=COALESCE(boundary.through,'9999-12-31T23:59:59.999Z')
+          AND NOT EXISTS(SELECT 1 FROM improvement_merges m WHERE m.source_signal_id=s.id)
+        ORDER BY s.created_at DESC, s.id DESC LIMIT ?
+      )) AS sameApp
+    FROM boundary
+  `).bind(taskId, userId, entry.revision, userId, signalId,
+    signalId, userId, userId, entry.release.appId, entry.recordedAt, followUpLimit + 1,
+    userId, entry.release.appId, signalId, entry.recordedAt, followUpLimit + 1
+  ).first<{through: string | null; related: string; sameApp: string}>();
+  if (!row) return null;
+  const related = JSON.parse(row.related) as ReleaseFollowUp[], sameApp = JSON.parse(row.sameApp) as ReleaseFollowUp[];
+  return {
+    through: row.through, related: related.slice(0, followUpLimit), sameApp: sameApp.slice(0, followUpLimit),
+    moreRelated: related.length > followUpLimit, moreSameApp: sameApp.length > followUpLimit
+  };
+}
 
 export function createImprovementReleaseObservationsApi(deps: Dependencies) {
   async function owned(context: PagesContext, signalId: string) {
@@ -49,6 +97,15 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
     };
   }
 
+  async function verifyObservedRelease(context: PagesContext, user: ReleaseReaderUser, appId: string, entry: ReleaseObservation) {
+    if (entry.release.appId !== appId) throw new HttpError(502, 'release_source_invalid');
+    const current = await readRelease(context, user, appId, entry.release.deploymentId);
+    if (current.version !== entry.release.version || current.artifactSha256 !== entry.release.artifactSha256) {
+      throw new HttpError(502, 'release_source_invalid');
+    }
+    return current;
+  }
+
   return {
     async currentRelease(context: PagesContext, signalId: string) {
       const {user, db, task} = await owned(context, signalId);
@@ -71,15 +128,29 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
       `).bind(task.id, user.id, before).all<Row>();
       const observations = (rows.results ?? []).slice(0, 20).map(observation);
       const latest = observations[0];
-      const current = latest ? await readRelease(context, user, task.appId, latest.release.deploymentId) : null;
-      if (latest && current && (current.version !== latest.release.version || current.artifactSha256 !== latest.release.artifactSha256)) {
-        throw new HttpError(502, 'release_source_invalid');
-      }
+      const current = latest ? await verifyObservedRelease(context, user, task.appId, latest) : null;
       return {
         acceptanceId: !task.merged && latestAcceptance?.kind === 'accepted' ? latestAcceptance.id : null,
         observations, latestReleaseStatus: current?.status ?? null,
+        followUps: latest && !task.merged ? await readFollowUps(db, user.id, signalId, task.id, latest) : null,
         nextBefore: (rows.results ?? []).length > 20 ? observations.at(-1)!.revision : null
       };
+    },
+
+    async followUps(context: PagesContext, signalId: string, observationId: string) {
+      const {user, db, task} = await owned(context, signalId);
+      if (task.merged) throw new HttpError(404, 'release_follow_ups_not_found');
+      const row = await db.prepare(`
+        SELECT r.*, a.delivery_id, a.revision AS acceptance_revision FROM improvement_release_observations r
+        JOIN improvement_delivery_events a ON a.id=r.acceptance_id AND a.task_id=r.task_id AND a.kind='accepted'
+        WHERE r.id=? AND r.task_id=? AND r.author_user_id=?
+      `).bind(observationId, task.id, user.id).first<Row>();
+      if (!row) throw new HttpError(404, 'release_follow_ups_not_found');
+      const entry = observation(row);
+      await verifyObservedRelease(context, user, task.appId, entry);
+      const followUps = await readFollowUps(db, user.id, signalId, task.id, entry);
+      if (!followUps) throw new HttpError(404, 'release_follow_ups_not_found');
+      return followUps;
     },
 
     async submit(context: PagesContext, signalId: string) {

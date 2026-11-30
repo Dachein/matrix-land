@@ -36,6 +36,12 @@ export const dispatchImprovementRoutes: ApiRouteHandler = async (context,service
     if(context.request.method==='POST'&&resource&&resource!=='agent'&&(action==='cancel'||action==='resume'))return json(await api[action](context,id,resource),{headers});
     return undefined;
   }
+  const followUpsMatch = /^improvements\/([a-f0-9-]{36})\/release-observations\/([a-f0-9-]{36})\/follow-ups$/.exec(path);
+  if (followUpsMatch) {
+    const headers = {'Cache-Control':'private, no-store'};
+    if (context.request.method !== 'GET') return json({error:'method_not_allowed'}, {status:405,headers});
+    return json(await services.improvementReleaseObservationsApi.followUps(context,followUpsMatch[1],followUpsMatch[2]), {headers});
+  }
   const releaseMatch = /^improvements\/([a-f0-9-]{36})\/release-observations(?:\/(current))?$/.exec(path);
   if (releaseMatch) {
     const api = services.improvementReleaseObservationsApi, id = releaseMatch[1];

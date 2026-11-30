@@ -1,3 +1,4 @@
+import {readAppsDataMap} from "./dataMap/service.ts";
 import { appMailSdkHandoff } from "./apps/mailSdk";
 import { decideOwnerTransfer, initiateOwnerTransfer, listOwnerTransfers, listOwnershipAssets } from "./ownership/service.ts";
 import { deliverAppMailEvent } from "./apps/mailTrigger";
@@ -270,6 +271,12 @@ export async function handleAppsWorkerRequest(request: Request, env: Env, ctx: E
               ? "skill"
               : undefined
         }));
+      }
+
+      if (request.method === "GET" && path.startsWith("/data-map/")) {
+        const principal = await resolvePrincipal(request, env);
+        assertScope(principal, path.startsWith("/data-map/mates") ? MATE_READ_SCOPES : APP_READ_SCOPES);
+        return json(await readAppsDataMap(env, principal, path, new URL(request.url)), {headers:{"Cache-Control":"private, no-store"}});
       }
 
       if (request.method === "GET" && path === "/apps") {

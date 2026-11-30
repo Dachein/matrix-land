@@ -1,3 +1,4 @@
+import {readRunSummary} from './runReader.ts';
 import { missingConfiguration } from "../../../src/shared/requiredConfiguration.ts";
 import type { PortalCatalog } from "../../../src/shared/types.ts";
 
@@ -97,32 +98,7 @@ export function createMatePreviewSessionApi<
         scopes: ['mate:invoke'], runtime_mode: 'live', mate_id: mateId,
         iat: issuedAt, exp: issuedAt + 60, jti: randomUUID()
       });
-      let response: Response;
-      try {
-        response = await fetchImpl(new URL(`/v1/mates/${encodeURIComponent(mateId)}/tasks/${encodeURIComponent(taskId)}/runs`, runtimeOrigin(context.env, deps)), {
-          method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10_000),
-          headers: { accept: 'application/json', authorization: `Bearer ${accessToken}` }
-        });
-      } catch { throw deps.httpError(502, 'improvement_runtime_unavailable'); }
-      if (!response.ok) throw deps.httpError(response.status === 403 || response.status === 404 ? 404 : 502, 'improvement_runtime_source_unavailable');
-      const reader = response.body?.getReader();
-      if (!reader) throw deps.httpError(502, 'improvement_runtime_invalid');
-      const chunks: Uint8Array[] = []; let size = 0;
-      while (true) {
-        const { done, value } = await reader.read(); if (done) break;
-        size += value.byteLength;
-        if (size > 262144) { await reader.cancel(); throw deps.httpError(502, 'improvement_runtime_response_too_large'); }
-        chunks.push(value);
-      }
-      const bytes = new Uint8Array(size); let offset = 0;
-      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-      let payload: Record<string, unknown>;
-      try { payload = JSON.parse(new TextDecoder().decode(bytes)); }
-      catch { throw deps.httpError(502, 'improvement_runtime_invalid'); }
-      const run = Array.isArray(payload?.runs) ? payload.runs.map(object).find(candidate => candidate.id === runId && candidate.taskId === taskId) : undefined;
-      if (!run) throw deps.httpError(404, 'improvement_runtime_source_unavailable');
-      // Do not retain tokens, arbitrary runtime fields, logs, or task context.
-      return Object.fromEntries(['id', 'taskId', 'attempt', 'status', 'releaseId', 'startedAt', 'completedAt', 'errorCode'].map(key => [key, run[key]]));
+      return readRunSummary(runtimeOrigin(context.env,deps),accessToken,{mateId,taskId,runId},fetchImpl,deps.httpError);
     },
     async createLiveSession(context: MatePreviewSessionContext<TEnv>) {
       assertPreviewHostEnabled(context.env, deps);

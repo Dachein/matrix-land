@@ -511,13 +511,31 @@ describe("resource token endpoints", () => {
     assert.match(consentHtml, /Example Workspace/);
     assert.match(consentHtml, />EW<\/span>/);
     assert.doesNotMatch(consentHtml, /Playground|Workspace Wealth/);
-    assert.match(consentHtml, /统一能力范围/);
-    assert.match(consentHtml, /Forum/);
-    assert.match(consentHtml, /Hub/);
-    assert.match(consentHtml, /APPS/);
-    assert.match(consentHtml, /Knowledge/);
+    assert.match(consentHtml, /本次申请的权限/);
+    assert.match(consentHtml, /workspace:forum:read/);
+    assert.match(consentHtml, /workspace:apps:read/);
+    assert.doesNotMatch(consentHtml, /workspace:data-map:read/);
     assert.match(consentHtml, /连续 7 天未使用后自动失效/);
-    assert.doesNotMatch(consentHtml, /workspace:forum:read/);
+    assert.doesNotMatch(consentHtml, /workspace:knowledge:write/);
+    const defaultScopeUrl = new URL(authorizeUrl);
+    defaultScopeUrl.searchParams.delete("scope");
+    const defaultConsent = await worker.fetch(new Request(defaultScopeUrl, {
+      headers: { cookie: `workspace_session=${session}` }
+    }), env);
+    assert.equal(defaultConsent.status, 200);
+    const defaultConsentHtml = await defaultConsent.text();
+    assert.match(defaultConsentHtml, /workspace:apps:read/);
+    assert.doesNotMatch(defaultConsentHtml, /workspace:data-map:read|workspace:improvements:/);
+    const mapScopeUrl = new URL(authorizeUrl);
+    mapScopeUrl.searchParams.set("scope", "workspace:data-map:read");
+    const mapConsent = await worker.fetch(new Request(mapScopeUrl, {
+      headers: { cookie: `workspace_session=${session}` }
+    }), env);
+    assert.equal(mapConsent.status, 200);
+    const mapConsentHtml = await mapConsent.text();
+    assert.match(mapConsentHtml, /workspace:data-map:read/);
+    assert.match(mapConsentHtml, /读取你有权访问的数据地图摘要与关系/);
+    assert.doesNotMatch(mapConsentHtml, /workspace:apps:write/);
     const requestToken = consentHtml.match(/name="request_token" value="([^"]+)"/)?.[1];
     assert.ok(requestToken);
 

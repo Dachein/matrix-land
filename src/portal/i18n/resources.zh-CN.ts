@@ -1,4 +1,8 @@
 export const zhCN = {
+  "map.browseVersions": "浏览全部版本",
+  "map.continuePage": "本页没有可访问对象，可继续查看下一页。",
+  "mcp.handbook.group.data-map": "数据地图",
+  "mcp.handbook.groupSummary.data-map": "通过数据地图探索有权访问的对象、来源摘要和已核验关系。",
   "map.provenance": "来源与引用",
   "map.title": "数据地图",
   "map.eyebrow": "对象与关系",

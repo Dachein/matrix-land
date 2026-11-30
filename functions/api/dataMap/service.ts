@@ -23,29 +23,37 @@ export function createDataMapApi(deps:Deps){
    const result=await db.prepare(`SELECT * FROM ${table} WHERE id=? AND author_user_id=?`).bind(reference.id,userId).first<Row>();
    if(!result)throw new HttpError(404,'data_map_object_not_found');value=result;
   }else if(reference.kind==='run')value=await deps.run(context,{mateId:reference.agentId!,taskId:reference.parentId!,runId:reference.id});
-  else if(reference.kind==='app_version'){
-   const parent=row((await deps.apps(context,`/apps/${reference.parentId}`)).app);
-   const found=rows(parent.deployments).find(v=>v.id===reference.id);if(!found)throw new HttpError(404,'data_map_object_not_found');if(found.appId!==reference.parentId)throw new HttpError(502,'data_map_source_invalid');value=found;
-  }else{
-   const path=reference.kind==='app'?`/apps/${reference.id}`:reference.kind==='agent'?`/mates/${reference.id}`:`/mates/${reference.parentId}/releases/${reference.id}`;
-   value=row((await deps.apps(context,path))[reference.kind==='app'?'app':reference.kind==='agent'?'mate':'release']);
-   if(reference.kind==='agent_version'&&value.mateId!==reference.parentId)throw new HttpError(502,'data_map_source_invalid');
+  else{
+   const root=reference.kind==='app'||reference.kind==='app_version'?'apps':'mates';
+   const path=reference.kind.endsWith('_version')?`/data-map/${root}/${reference.parentId}/versions/${reference.id}`:`/data-map/${root}/${reference.id}`;
+   value=row((await deps.apps(context,path)).object);
+   if(reference.kind==='agent_version'&&value.mateId!==reference.parentId||reference.kind==='app_version'&&value.appId!==reference.parentId)throw new HttpError(502,'data_map_source_invalid');
   }
   return{node:project(reference,value),raw:value};
  }
  return{
   async list(context:PagesContext):Promise<MapPage>{
    const user=await deps.resolveCurrentUser(context),url=new URL(context.request.url),kind=url.searchParams.get('kind')??'feedback',cursor=url.searchParams.get('after');
-   if(!['app','agent','feedback','task'].includes(kind))throw new HttpError(400,'data_map_kind_requires_reference');
-   requireModule(context,kind);const typed=kind as 'app'|'agent'|'feedback'|'task';
-   let after='';if(cursor){const parsed=ref(cursor);if(parsed.kind!==kind)throw new HttpError(400,'data_map_invalid_cursor');await read(context,user.id,parsed);after=parsed.id;}
-   let values:Row[];
+   if(!['app','agent','feedback','task','app_version','agent_version'].includes(kind))throw new HttpError(400,'data_map_kind_requires_reference');
+   requireModule(context,kind);const typed=kind as ObjectRef['kind'];
    if(kind==='feedback'||kind==='task'){
+    if(url.searchParams.has('parent'))throw new HttpError(400,'data_map_parent_invalid');
+    let after='';if(cursor){const parsed=ref(cursor);if(parsed.kind!==kind)throw new HttpError(400,'data_map_invalid_cursor');await read(context,user.id,parsed);after=parsed.id;}
     const table=kind==='feedback'?'improvement_signals':'improvement_tasks';
-    values=(await requireDb(context.env.DB).prepare(`SELECT * FROM ${table} WHERE author_user_id=? AND id>? ORDER BY id LIMIT 51`).bind(user.id,after).all<Row>()).results??[];
-   }else{const payload=await deps.apps(context,kind==='app'?'/apps':'/mates');values=rows(payload[kind==='app'?'apps':'mates']).filter(v=>str(v.id)>after).sort((a,b)=>str(a.id)<str(b.id)?-1:1);}
-   const selected=values.slice(0,50).map(v=>project({kind:typed,id:str(v.id)},v));
-   return{schemaVersion:1,objects:selected,nextCursor:values.length>50?selected.at(-1)!.ref:null};
+    const values=(await requireDb(context.env.DB).prepare(`SELECT * FROM ${table} WHERE author_user_id=? AND id>? ORDER BY id LIMIT 51`).bind(user.id,after).all<Row>()).results??[];
+    const selected=values.slice(0,50).map(v=>project({kind:typed,id:str(v.id)},v));
+    return{schemaVersion:1,objects:selected,nextCursor:values.length>50?selected.at(-1)!.ref:null};
+   }
+   let parentId:string|undefined;
+   if(kind.endsWith('_version')){const parent=ref(url.searchParams.get('parent')??'');if(parent.kind!==(kind==='app_version'?'app':'agent'))throw new HttpError(400,'data_map_parent_invalid');parentId=parent.id;}
+   else if(url.searchParams.has('parent'))throw new HttpError(400,'data_map_parent_invalid');
+   const prefix=`mlc:v1:${kind}:`;let continuation='';
+   if(cursor){if(!cursor.startsWith(prefix)||!/^[-_A-Za-z0-9]{40,1000}$/.test(cursor.slice(prefix.length)))throw new HttpError(400,'data_map_invalid_cursor');continuation='?after='+encodeURIComponent(cursor.slice(prefix.length));}
+   const root=kind==='app'||kind==='app_version'?'apps':'mates';
+   const payload=await deps.apps(context,`/data-map/${root}${parentId?`/${parentId}/versions`:''}${continuation}`);
+   const values=rows(payload.objects);if(values.length>50||payload.nextCursor!==null&&(typeof payload.nextCursor!=='string'||!/^[-_A-Za-z0-9]{40,1000}$/.test(payload.nextCursor)))throw new HttpError(502,'data_map_source_invalid');
+   const objects=values.map(v=>{if(parentId&&(root==='apps'?v.appId:v.mateId)!==parentId)throw new HttpError(502,'data_map_source_invalid');return project({kind:typed,id:str(v.id),...(parentId?{parentId}:{})},v);});
+   return{schemaVersion:1,objects,nextCursor:payload.nextCursor?prefix+payload.nextCursor:null};
   },
   async detail(context:PagesContext,value:string):Promise<MapDetail>{
    const user=await deps.resolveCurrentUser(context),reference=ref(value),{node,raw}=await read(context,user.id,reference);
@@ -72,8 +80,9 @@ export function createDataMapApi(deps:Deps){
    else if(reference.kind.endsWith('_version'))await link({kind:reference.kind==='app_version'?'app':'agent',id:reference.parentId!},'version_of');
    else if(reference.kind==='app'||reference.kind==='agent'){
     try{
-     const versions=reference.kind==='app'?rows(raw.deployments):rows((await deps.apps(context,`/mates/${reference.id}/releases`)).releases);
-     if(versions.length>20)result.incomplete=true;
+     const payload=await deps.apps(context,`/data-map/${reference.kind==='app'?'apps':'mates'}/${reference.id}/versions`);
+     const versions=rows(payload.objects);
+     if(versions.length>20||payload.nextCursor)result.incomplete=true;
      for(const version of versions.slice(0,20)){
       const kind=reference.kind==='app'?'app_version':'agent_version';
       if((kind==='app_version'&&version.appId!==reference.id)||(kind==='agent_version'&&version.mateId!==reference.id))throw new HttpError(502,'data_map_source_invalid');

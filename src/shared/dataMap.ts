@@ -31,6 +31,7 @@ export const dataMapSchema = {
     {kind:'uses_version',from:['run'],to:['agent_version']}
   ],
   actions: ['read'],
+  pagination: {pageSize:50,emptyContinuationPages:true,sourceCursorLifetimeSeconds:900,sourceCursors:'opaque-user-bound'},
   referenceScope: 'installation',
   authority: 'source-service'
 } as const;

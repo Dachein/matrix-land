@@ -1,4 +1,5 @@
 const TOOL_DESCRIPTIONS_ZH: Readonly<Record<string, string>> = {
+  data_map_read: "读取当前用户有权访问的对象摘要、分页目录和关系；引用不赋予权限，也不会执行动作。",
   improvement_read:"读取当前用户的私有反馈、任务草稿和归并记录，需要独立读取权限。",
   improvement_submit:"提交已授权工作中发现的改进反馈，保留调用来源并使用幂等键避免重复；不执行或发布变更。",
   improvement_propose:"为当前用户的改进事项制定目标和验收标准，保存为待处理草稿。",

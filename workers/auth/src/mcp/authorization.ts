@@ -1,6 +1,7 @@
 import { authPublicUrl } from "../configuration.ts";
 import { defaultPlatformBrand, platformBrandFromEnv, type PlatformBrand } from "../../../../src/shared/platformBrand.ts";
 import { resolveAuthorizeUser } from "../identity/users.ts";
+import { DEFAULT_MCP_SCOPES } from "../repositories/mcp/constants.ts";
 import { createMcpOAuthAuthorizationCode } from "../repositories/mcp/oauthCredentials.ts";
 import { createMcpOAuthConnection } from "../repositories/mcp/connections.ts";
 import { readMcpOAuthClient } from "../repositories/mcp/clients.ts";
@@ -41,7 +42,7 @@ export async function authorizeMcpOAuthClient(request: Request, env: Env, reques
     .split(/\s+/)
     .map((scope) => scope.trim())
     .filter(Boolean);
-  const scopes = requestedScopes.length > 0 ? requestedScopes : mcpSupportedScopes();
+  const scopes = requestedScopes.length > 0 ? requestedScopes : DEFAULT_MCP_SCOPES;
   if (scopes.some((scope) => !mcpSupportedScopes().includes(scope))) {
     return redirectMcpOAuthError(redirectUri, url.searchParams.get("state"), "invalid_scope");
   }
@@ -139,7 +140,11 @@ export function mcpOAuthConsentPage(input: { clientName: string; redirectUri: st
   const brand = input.brand ?? defaultPlatformBrand;
   const userName = input.user.name || input.user.email || input.user.id;
   const userInitial = Array.from(userName.trim())[0]?.toUpperCase() || "F";
-  const domains = mcpOAuthConsentDomains();
+  const domains = input.scopes.map(scope => ({name: scope, description: ({
+    "workspace:data-map:read": "读取你有权访问的数据地图摘要与关系",
+    "workspace:improvements:read": "读取你的改进事项与验收草稿",
+    "workspace:improvements:write": "提交、提案及归并你的改进事项"
+  } as Record<string, string>)[scope] ?? "仅在你的现有资源访问权限内使用"}));
   const callbackUrl = new URL(input.redirectUri);
   const callbackSource = callbackUrl.protocol === "http:" || callbackUrl.protocol === "https:"
     ? callbackUrl.origin
@@ -179,7 +184,7 @@ export function mcpOAuthConsentPage(input: { clientName: string; redirectUri: st
         <div class="row"><span class="row-label">有效期</span><span class="row-value">持续使用时保持有效；连续 7 天未使用后自动失效</span></div>
       </div>
       <div class="domains">
-        <div class="domains-heading"><h2>可使用领域</h2><p>目前所有连接使用统一能力范围。领域标签仅说明工具覆盖范围，不代表独立权限，也无需逐项选择。</p></div>
+        <div class="domains-heading"><h2>本次申请的权限</h2><p>以下是此连接实际申请的权限。新增权限不会自动授予已有连接；工具仍须遵守你的资源访问权限。</p></div>
         <ul class="domain-list">${domainItems}</ul>
       </div>
       <p class="note">批准后，新 task 会自动使用这条连接；已经打开的 task 需要重新加载。</p>
@@ -200,13 +205,4 @@ export function mcpOAuthConsentPage(input: { clientName: string; redirectUri: st
       "X-Content-Type-Options": "nosniff"
     }
   });
-}
-
-function mcpOAuthConsentDomains() {
-  return [
-    { name: "Forum", description: "讨论与协作" },
-    { name: "Hub", description: "资源与发现" },
-    { name: "APPS", description: "Apps 与 Skills" },
-    { name: "Knowledge", description: "知识服务" }
-  ];
 }

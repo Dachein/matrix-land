@@ -1,15 +1,20 @@
 /** Versioned, installation-local references. Coordinates never confer access. */
-export const objectKinds = ['app','agent','app_version','agent_version','feedback','task','run'] as const;
+export const objectKinds = ['app','agent','app_version','agent_version','feedback','task','run','ontology_model','ontology_version'] as const;
 export type ObjectKind = typeof objectKinds[number];
 export type ObjectRef = { kind: ObjectKind; id: string; parentId?: string; agentId?: string };
 export type MapObject = { ref: string; kind: ObjectKind; title: string; status: string; source: 'core'|'apps'|'runtime'; observedAt: string };
-export type MapEdge = { from: string; to: string; kind: 'proposes'|'version_of'|'reports_on'|'merged_into'|'executed_by'|'uses_version' };
+export type MapEdge = { from: string; to: string; kind: 'proposes'|'version_of'|'reports_on'|'merged_into'|'executed_by'|'uses_version'|'sourced_from'|'current_version'|'references_model' };
 export type MapDetail = { schemaVersion: 1; object: MapObject; neighbors: MapObject[]; edges: MapEdge[]; incomplete: boolean };
 export type MapPage = { schemaVersion: 1; objects: MapObject[]; nextCursor: string|null };
 const coordinate = /^[A-Za-z0-9][A-Za-z0-9_-]{0,179}$/;
 export function objectRef(value: ObjectRef): string {
   const parts = [value.kind, ...(value.kind === 'run' ? [value.agentId,value.parentId] : value.kind.endsWith('_version') ? [value.parentId] : []), value.id];
   if (!objectKinds.includes(value.kind) || parts.some(part=>typeof part !== 'string'||!coordinate.test(part))) throw new Error('invalid_object_reference');
+  if(value.kind==='ontology_model'||value.kind==='ontology_version'){
+    const key=value.kind==='ontology_model'?value.id:value.parentId;
+    if(!key||!/^[a-z][a-z0-9_]{0,63}$/.test(key)||['constructor','prototype','__proto__'].includes(key))throw new Error('invalid_object_reference');
+    if(value.kind==='ontology_version'&&(!/^[1-9][0-9]{0,5}$/.test(value.id)||Number(value.id)>100000))throw new Error('invalid_object_reference');
+  }
   return 'ml:v1:' + parts.join(':');
 }
 export function parseObjectRef(value: string): ObjectRef {
@@ -17,14 +22,18 @@ export function parseObjectRef(value: string): ObjectRef {
   if(prefix!=='ml'||version!=='v1'||!objectKinds.includes(kind as ObjectKind)||parts.some(p=>!coordinate.test(p)))throw new Error('invalid_object_reference');
   const count=kind==='run'?3:kind.endsWith('_version')?2:1;
   if(parts.length!==count)throw new Error('invalid_object_reference');
-  return {kind:kind as ObjectKind,id:parts.at(-1)!,...(count>=2?{parentId:parts.at(-2)!}:{}),...(count===3?{agentId:parts[0]}:{})};
+  const result={kind:kind as ObjectKind,id:parts.at(-1)!,...(count>=2?{parentId:parts.at(-2)!}:{}),...(count===3?{agentId:parts[0]}:{})};
+  objectRef(result);return result;
 }
 export const dataMapSchema = {
   schemaVersion: 1,
-  types: objectKinds.map(kind=>({kind,source:kind==='run'?'runtime':kind==='feedback'||kind==='task'?'core':'apps',discovery:kind.endsWith('_version')?'parent':kind==='run'?'reference':'list'})),
+  types: objectKinds.map(kind=>({kind,source:kind==='run'?'runtime':kind==='feedback'||kind==='task'||kind.startsWith('ontology_')?'core':'apps',discovery:kind.endsWith('_version')?'parent':kind==='run'?'reference':'list'})),
   relations: [
     {kind:'proposes',from:['feedback'],to:['task']},
-    {kind:'version_of',from:['app_version','agent_version'],to:['app','agent']},
+    {kind:'version_of',from:['app_version','agent_version','ontology_version'],to:['app','agent','ontology_model']},
+    {kind:'sourced_from',from:['ontology_model','ontology_version'],to:['app']},
+    {kind:'current_version',from:['ontology_model'],to:['ontology_version']},
+    {kind:'references_model',from:['ontology_version'],to:['ontology_version']},
     {kind:'reports_on',from:['feedback'],to:['app','agent','run']},
     {kind:'merged_into',from:['feedback'],to:['feedback']},
     {kind:'executed_by',from:['run'],to:['agent']},
@@ -33,5 +42,6 @@ export const dataMapSchema = {
   actions: ['read'],
   pagination: {pageSize:50,emptyContinuationPages:true,sourceCursorLifetimeSeconds:900,sourceCursors:'opaque-user-bound'},
   referenceScope: 'installation',
+  ontologyScope: 'published-contract-metadata-only; MCP also requires workspace:ontology:read',
   authority: 'source-service'
 } as const;

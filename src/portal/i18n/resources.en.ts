@@ -1,6 +1,14 @@
 import type { TranslationResource } from "./resources";
 
 export const en: TranslationResource = {
+  "map.kind.ontology_model": "Business model",
+  "map.kind.ontology_version": "Business model version",
+  "map.relation.sourced_from": "Uses source application",
+  "map.relation.current_version": "Current model version",
+  "map.relation.references_model": "References a model version",
+  "map.browseModels": "Browse application models",
+  "map.openModel": "Open model and business records",
+  "map.modelScope": "These links come from published model contracts and current access checks. Open the model to verify live records and source bindings; this graph does not prove that business records or actions are available.",
   "ontology.link.title": "Related business records",
   "ontology.link.scope": "Open one relationship at a time. Each page checks up to five references using current permissions at both sources. Missing or inaccessible targets are omitted; this is not a complete graph or a transactional snapshot.",
   "ontology.link.empty": "No related records are available to you on this page.",

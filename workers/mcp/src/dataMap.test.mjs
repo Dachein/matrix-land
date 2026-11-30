@@ -4,7 +4,7 @@ const built=await build({entryPoints:[fileURLToPath(new URL('../../apps/src/work
 function adapter(sql){return{prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null;},async all(){return{results:sql.prepare(query).all(...args)};},async run(){return sql.prepare(query).run(...args);}};}};}};}
 function fixture(t){
  const core=new DatabaseSync(':memory:'),apps=new DatabaseSync(':memory:');t.after(()=>{core.close();apps.close();});core.exec("CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,status TEXT);INSERT INTO users VALUES('alice','alice@test.invalid','active'),('bob','bob@test.invalid','active'),('disabled','disabled@test.invalid','disabled');");
- for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql'])core.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
+ for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0007_ontology_contracts.sql'])core.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
  for(const name of ['0001_initial.sql','0002_data_map_indexes.sql'])apps.exec(readFileSync(new URL('../../../schemas/apps/'+name,import.meta.url),'utf8'));
  const DB=adapter(core),secret='map-integration-secret-at-least-32-characters';const env={...testInstallation,DB,APPS_WORKER_URL:'https://apps.test',APPS_ORG_ID:'org-one',APPS_ORG_SLUG:'org-one',APPS_JWT_SECRET:secret,WORKSPACE_MODULES_JSON:'["studio","mate"]',MATE_RUNTIME_URL:'https://runtime.test',MATE_RUNTIME_JWT_SECRET:'map-runtime-key-at-least-32-characters'};
  const appEnv={...testInstallation,APPS_DB:adapter(apps),APPS_JWT_SECRET:secret};
@@ -39,4 +39,17 @@ test('Apps HTTP directory requires source read scope and Runtime HTTP map requir
  assert.equal((await handleAppsWorkerRequest(new Request('https://apps.test/data-map/apps',{headers:{authorization:'Bearer '+token}}),appEnv,{})).status,403);
  env.MATE_RUNTIME_SERVICE_TOKEN='runtime-service-test';const request=auth=>new Request('https://mcp.test/internal/runtime/workspace-pass/tools/data_map_read',{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json','x-workspace-runtime-user-id':'alice','x-workspace-runtime-org-id':'org-one','x-workspace-runtime-mate-id':'mate-one'},body:JSON.stringify({action:'list',kind:'app'})});
  assert.equal((await handleWorkspaceMcpWorkerRequest(request('wrong'),env)).status,401);const response=await handleWorkspaceMcpWorkerRequest(request('runtime-service-test'),env);assert.equal(response.status,200,await response.clone().text());assert.equal((await response.json()).objects.length,1);
+});
+
+test('MCP business-model graph requires both metadata scopes and current real Apps ownership',async t=>{
+ const f=fixture(t);f.app('crm');f.app('accounts','bob');
+ const seed=(key,app,relations=[])=>{const definition={schemaVersion:1,label:key,description:'private contract body',sourceAppRef:'ml:v1:app:'+app,types:[{key:'record',label:'Record',dataset:'records',keyProperty:'id',properties:[{key:'id',label:'ID',sourceField:'id',required:true,type:'string'}]}],relations,actions:[]};f.core.prepare('INSERT INTO ontology_models VALUES(?,?,1,?,?)').run(key,definition.sourceAppRef,key,'now');f.core.prepare('INSERT INTO ontology_versions VALUES(?,?,1,?,?,?,?,?,?)').run(key+'-version',key,JSON.stringify(definition),'fixture-digest','Fixture','alice',key+'-request','now');};
+ seed('accounts_model','accounts');seed('crm_model','crm',[{key:'account',label:'Account',fromType:'record',fromProperty:'id',toType:'record',cardinality:'one',targetModel:{key:'accounts_model',version:1}}]);
+ const both={...f.principal,scopes:['workspace:data-map:read','workspace:ontology:read']};
+ await assert.rejects(()=>f.call({action:'list',kind:'ontology_model'}),{status:403});await assert.rejects(()=>f.call({action:'list',kind:'ontology_model'},{...f.principal,scopes:['workspace:ontology:read']}),{status:403});
+ assert.equal((await f.call({action:'get',ref:'ml:v1:app:crm'})).neighbors.some(n=>n.kind.startsWith('ontology_')),false);
+ const models=await f.call({action:'list',kind:'ontology_model'},both);assert.deepEqual(models.objects.map(n=>n.ref),['ml:v1:ontology_model:crm_model']);
+ let detail=await f.call({action:'get',ref:'ml:v1:ontology_version:crm_model:1'},both);assert.equal(detail.neighbors.some(n=>n.ref.includes('accounts_model')),false);assert.equal(JSON.stringify(detail).includes('private contract body'),false);
+ f.apps.prepare("UPDATE apps_apps SET owner_user_id='alice' WHERE id='accounts'").run();detail=await f.call({action:'get',ref:'ml:v1:ontology_version:crm_model:1'},both);assert.ok(detail.neighbors.some(n=>n.ref==='ml:v1:ontology_version:accounts_model:1'));
+ f.apps.prepare("UPDATE apps_apps SET owner_user_id='bob' WHERE id='crm'").run();await assert.rejects(()=>f.call({action:'get',ref:'ml:v1:ontology_model:crm_model'},both),{status:404});
 });

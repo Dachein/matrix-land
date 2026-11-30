@@ -1,4 +1,12 @@
 export const zhCN = {
+  "map.kind.ontology_model": "业务模型",
+  "map.kind.ontology_version": "业务模型版本",
+  "map.relation.sourced_from": "使用来源应用",
+  "map.relation.current_version": "当前模型版本",
+  "map.relation.references_model": "引用模型版本",
+  "map.browseModels": "浏览应用的业务模型",
+  "map.openModel": "打开模型与业务记录",
+  "map.modelScope": "这些连接来自已发布模型契约和当前访问权限检查。打开模型后才能核验实时记录与来源绑定；地图不代表业务记录或动作当前可用。",
   "ontology.link.title": "关联业务记录",
   "ontology.link.scope": "每次展开一条关系，每页按两端当前权限检查最多 5 个引用。不存在或无权访问的目标会被省略；结果不代表完整关系图或同一时刻的数据快照。",
   "ontology.link.empty": "本页没有你可读取的关联记录。",

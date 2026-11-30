@@ -9,7 +9,7 @@ import {dispatchDataMapRoutes} from './routes.ts';
 import {readMapApps} from './api.ts';
 function fixture(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE users(id TEXT PRIMARY KEY);INSERT INTO users VALUES('alice'),('bob');");
- for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql'])sql.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
+ for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0007_ontology_contracts.sql'])sql.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
  const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null;},async all(){return{results:sql.prepare(query).all(...args)};}};}};}};
  const ctx=(user='alice',query='kind=feedback',modules=['studio','mate'])=>({request:new Request('https://portal.test/api/data-map?'+query),env:{DB:db,WORKSPACE_MODULES_JSON:JSON.stringify(modules)},user});
  const sources=new Map(),calls=[];

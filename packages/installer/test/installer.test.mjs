@@ -15,6 +15,7 @@ import {serveSetup} from '../src/local-server.mjs';
 import {apiJson,verifyLiteLLM,initializeEntra,initializeKnowledgeResource} from '../src/integrations.mjs';
 import {renderServerBundle,sshArgs} from '../src/server.mjs';
 import {applyPlan} from '../src/executor.mjs';
+import {portalReleaseMarkerPath} from '../../../src/shared/portalRelease.ts';
 const repo=fileURLToPath(new URL('../../../',import.meta.url));
 const example=JSON.parse(await readFile(resolve(repo,'config/installation.example.json'),'utf8'));
 async function fixture(t){const dir=await mkdtemp(resolve(tmpdir(),'workspace-installer-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));for(const p of ['apps','src','functions','workers','sdk','packages','public','dist'])await mkdir(resolve(dir,p));await writeFile(resolve(dir,'dist/index.html'),'<!doctype html><title>Test installation</title>');await cp(resolve(repo,'schemas'),resolve(dir,'schemas'),{recursive:true});await writeFile(resolve(dir,'package.json'),JSON.stringify({version:'0.1.0'}));await writeFile(resolve(dir,'package-lock.json'),'{}');await writeFile(resolve(dir,'vite.config.ts'),'export default {}');return dir;}
@@ -123,10 +124,17 @@ test('integration calls never forward credentials through redirects or another o
 test('LiteLLM checks database, team and model scope rather than accepting a homepage',async()=>{const config={baseUrl:'https://models.example.com',models:['test-model']};const fake=async url=>Response.json(url.pathname==='/health/readiness'?{db:'connected'}:url.pathname==='/team/info'?{team_info:{team_id:'team-1'}}:url.pathname==='/key/info'?{info:{team_id:'team-1'}}:{data:[{id:'test-model'}]});assert.equal((await verifyLiteLLM(config,{token:'admin',serviceKey:'runtime',teamId:'team-1',fetchImpl:fake})).teamId,'team-1');await assert.rejects(verifyLiteLLM(config,{token:'admin',serviceKey:'runtime',teamId:'team-1',fetchImpl:async()=>Response.json({db:'not connected'})}),/database_not_ready/);});
 test('install, interrupted retry and upgrade preserve data, secrets and resource IDs',async t=>{
  const root=await fixture(t),dbs=new Map(),remote={databases:[],buckets:[],pages:null,domains:[],dns:[]},calls=[],env={CLOUDFLARE_API_TOKEN:'cf-private',WORKSPACE_VAULT_PASSWORD:'local-test-password-long'},directory=resolve(root,'.workspace/example-prod');
- let lost=true;
+ let lost=true,lostPortal=true,wrongMarker=true,portalUploads=0,portalMarker;
  const fetchImpl=async(input,options={})=>{
   const u=new URL(input),path=u.pathname,method=options.method??'GET',body=options.body?JSON.parse(options.body):null;calls.push([method,path]);
-  if(u.hostname!=='api.cloudflare.com')return Response.json(path==='/api/public/brand'?{brand:{name:'Example Workspace'}}:{ok:true});
+  if(u.hostname!=='api.cloudflare.com'){
+   if(path===portalReleaseMarkerPath){
+    assert.equal(u.hostname,example.domains.portalHostname);
+    if(wrongMarker){wrongMarker=false;return Response.json({schemaVersion:1,id:crypto.randomUUID()});}
+    return Response.json(portalMarker);
+   }
+   return Response.json(path==='/api/public/brand'?{brand:{name:'Example Workspace'}}:{ok:true});
+  }
   let result;
   if(path===`/client/v4/accounts/${example.cloudflare.accountId}`)result={id:example.cloudflare.accountId};
   else if(path===`/client/v4/zones/${example.cloudflare.zoneId}`)result={id:example.cloudflare.zoneId,status:'active',name:'example.com',account:{id:example.cloudflare.accountId}};
@@ -146,25 +154,52 @@ test('install, interrupted retry and upgrade preserve data, secrets and resource
  const run=async(executable,args,options={})=>{
   if(executable==='npm')return 'built';
   if(args.includes('functions')&&args.includes('build')){const out=resolve(args[args.indexOf('--outdir')+1]);await mkdir(out,{recursive:true});await writeFile(resolve(out,'index.js'),'export default {fetch(request,env){return env.ASSETS.fetch(request)}}');return 'compiled';}
-  if(args.includes('deploy')&&args.includes('--project-name')){const artifact=args[args.indexOf('deploy')+1];assert(args.includes('--no-bundle'));assert.match(await readFile(resolve(artifact,'_worker.js'),'utf8'),/ASSETS.fetch/);assert.match(await readFile(resolve(artifact,'index.html'),'utf8'),/Test installation/);return 'published';}
+  if(args.includes('deploy')&&args.includes('--project-name')){
+   const artifact=args[args.indexOf('deploy')+1];
+   assert(args.includes('--no-bundle'));
+   assert.match(await readFile(resolve(artifact,'_worker.js'),'utf8'),/ASSETS.fetch/);
+   assert.match(await readFile(resolve(artifact,'index.html'),'utf8'),/Test installation/);
+   portalMarker=JSON.parse(await readFile(resolve(artifact,portalReleaseMarkerPath.slice(1)),'utf8'));
+   portalUploads++;
+   remote.pages.canonical_deployment={id:crypto.randomUUID(),environment:'production',
+    latest_stage:{name:'deploy',status:'success',ended_on:'2026-11-30T12:00:00.000Z'},
+    deployment_trigger:{metadata:{commit_message:args[args.indexOf('--commit-message')+1]}}};
+   if(lostPortal){lostPortal=false;throw new Error('simulated_lost_portal_response');}
+   return 'published';
+  }
   if(args.includes('migrations')){const cfg=JSON.parse(await readFile(args[args.indexOf('--config')+1],'utf8')),binding=cfg.d1_databases[0],db=dbs.get(binding.database_id);db.exec('CREATE TABLE IF NOT EXISTS d1_migrations (name TEXT PRIMARY KEY)');for(const file of (await readdir(binding.migrations_dir)).sort()){if(db.prepare('SELECT name FROM d1_migrations WHERE name=?').get(file))continue;db.exec(await readFile(resolve(binding.migrations_dir,file),'utf8'));db.prepare('INSERT INTO d1_migrations VALUES(?)').run(file);}return 'migrated';}
   if(args.includes('export')){const cfg=JSON.parse(await readFile(args[args.indexOf('--config')+1],'utf8'));await writeFile(args[args.indexOf('--output')+1],JSON.stringify(dbs.get(cfg.d1_databases[0].database_id).prepare("SELECT name FROM sqlite_master WHERE type='table'").all()));return 'backed-up';}
   if(args.includes('--secrets-file')){const config=JSON.parse(await readFile(args[args.indexOf('--config')+1],'utf8')),secrets=JSON.parse(await readFile(args[args.indexOf('--secrets-file')+1],'utf8'));assert(secrets.AUTH_JWT_SECRET);deployments.push({config,secrets});}
   return 'deployed';
  };
  const plan=await buildPlan(example,root);await assert.rejects(applyPlan(plan,root,{env,fetchImpl,run}),/simulated_lost_response/);
+ await assert.rejects(applyPlan(plan,root,{env,fetchImpl,run}),/simulated_lost_portal_response/);
+ await assert.rejects(applyPlan(plan,root,{env,fetchImpl,run}),/portal_release_marker_mismatch/);
  const installed=await applyPlan(plan,root,{env,fetchImpl,run});assert.equal(installed.acceptance.status,'pending');assert.equal(remote.databases.length,2);assert.equal(remote.buckets.length,1);
+ assert.equal(portalUploads,1);
  const before=JSON.parse(await readFile(resolve(directory,'state.json'),'utf8')),vaultBefore=unseal(JSON.parse(await readFile(resolve(directory,'vault.json'),'utf8')),env.WORKSPACE_VAULT_PASSWORD);
  assert.equal(vaultBefore.INSTALLER_CREDENTIALS.CLOUDFLARE_API_TOKEN,env.CLOUDFLARE_API_TOKEN);
  assert(!JSON.stringify(vaultBefore.INSTALLER_CREDENTIALS).includes(env.WORKSPACE_VAULT_PASSWORD));
  assert(!JSON.stringify(before).includes(vaultBefore.AUTH_JWT_SECRET));const authDb=dbs.get(before.resources['d1:auth'].id);authDb.exec("INSERT INTO auth_users (id,email,name,status) VALUES('saved-user','person@example.com','Person','active')");
  const coreDb=dbs.get(before.resources['d1:core'].id);
+ const initialRelease=coreDb.prepare('SELECT * FROM portal_release_receipts').get();
+ assert.equal(initialRelease.deployment_id,remote.pages.canonical_deployment.id);
+ assert.equal(initialRelease.marker_id,portalMarker.id);
+ assert.equal(initialRelease.source_sha256,plan.fingerprint);
+ assert.match(initialRelease.artifact_sha256,/^[a-f0-9]{64}$/);
  assert.equal(coreDb.prepare('SELECT name FROM teams WHERE id=?').get(example.installationId).name,example.brand.name);
  coreDb.prepare('INSERT INTO users(id,team_id,name,email,role) VALUES(?,?,?,?,?)').run('saved-user',example.installationId,'Person','person@example.com','admin');
  await writeFile(resolve(root,'package.json'),JSON.stringify({version:'0.2.0'}));await writeFile(resolve(root,'schemas/auth/0003_upgrade_test.sql'),'CREATE TABLE upgrade_marker (id TEXT PRIMARY KEY);');
  const upgrade=await buildPlan(example,root,{upgrade:true});await applyPlan(upgrade,root,{env:{WORKSPACE_VAULT_PASSWORD:env.WORKSPACE_VAULT_PASSWORD},fetchImpl,run});assert.equal(authDb.prepare("SELECT email FROM auth_users WHERE id='saved-user'").get().email,'person@example.com');assert(authDb.prepare("SELECT name FROM sqlite_master WHERE name='upgrade_marker'").get());
  const after=JSON.parse(await readFile(resolve(directory,'state.json'),'utf8'));assert.equal(after.deployedRelease,'0.2.0');assert.deepEqual(after.resources,before.resources);assert.equal(unseal(JSON.parse(await readFile(resolve(directory,'vault.json'),'utf8')),env.WORKSPACE_VAULT_PASSWORD).AUTH_JWT_SECRET,vaultBefore.AUTH_JWT_SECRET);assert(after.backupDirectory);assert.equal(remote.databases.length,2);assert.equal(deployments.length,3);
  assert.equal(coreDb.prepare("SELECT role FROM users WHERE id='saved-user'").get().role,'admin');
+ assert.equal(portalUploads,2);
+ const releases=coreDb.prepare('SELECT * FROM portal_release_receipts ORDER BY version').all();
+ assert.deepEqual(releases.map(row=>row.version),['0.1.0','0.2.0']);
+ assert.deepEqual(releases[0],initialRelease);
+ assert.equal(releases[1].deployment_id,remote.pages.canonical_deployment.id);
+ assert.notEqual(releases[1].artifact_sha256,initialRelease.artifact_sha256);
+ assert.throws(()=>coreDb.exec('DELETE FROM portal_release_receipts'),/portal_release_receipt_immutable/);
  for(const db of dbs.values())db.close();
 });
 test('fresh core includes every built-in discussion category without user data',async()=>{

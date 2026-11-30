@@ -4,11 +4,11 @@ import { FeedbackNotice } from '../../../../src/portal/components/FeedbackNotice
 import { FormField, SelectInput, TextArea } from '../../../../src/portal/components/FormField';
 import { useDeliveryI18n } from '../../../../src/portal/i18n/useDeliveryI18n';
 import { ImprovementError } from '../../../../src/portal/improvements/api';
-import type { AppReleaseEvidence, ReleaseFollowUp, ReleaseFollowUps, ReleaseObservationInput, ReleaseObservationView } from '../../../../src/shared/improvementRelease';
+import type { ReleaseEvidence, ReleaseFollowUp, ReleaseFollowUps, ReleaseObservationInput, ReleaseObservationView } from '../../../../src/shared/improvementRelease';
 import { objectRef } from '../../../../src/shared/dataMap';
 import { portalRoutePath } from '../routing/portalRoutes';
 
-type Preview = { acceptanceId: string; release: AppReleaseEvidence };
+type Preview = { acceptanceId: string; release: ReleaseEvidence };
 
 async function releaseRequest<T>(signalId: string, suffix = '', init?: RequestInit): Promise<T> {
   const response = await fetch('/api/improvements/' + encodeURIComponent(signalId) + '/release-observations' + suffix, {
@@ -18,8 +18,8 @@ async function releaseRequest<T>(signalId: string, suffix = '', init?: RequestIn
   return response.json() as Promise<T>;
 }
 
-export function ImprovementReleaseObservations({signalId, deliveryRevision, disabled}: {
-  signalId: string; deliveryRevision: number; disabled: boolean
+export function ImprovementReleaseObservations({signalId, scope, deliveryRevision, disabled}: {
+  signalId: string; scope: 'app' | 'portal'; deliveryRevision: number; disabled: boolean
 }) {
   const {t, locale} = useDeliveryI18n();
   const [view, setView] = useState<ReleaseObservationView>();
@@ -97,14 +97,14 @@ export function ImprovementReleaseObservations({signalId, deliveryRevision, disa
 
   const unavailable = loading || working || disabled;
   const errorKey = error instanceof ImprovementError && error.status === 409 ? 'releaseConflict'
-    : error instanceof ImprovementError && error.status === 404 ? 'releaseMissing' : 'releaseError';
+    : error instanceof ImprovementError && error.status === 404 ? scope==='portal'?'portalReleaseMissing':'releaseMissing' : 'releaseError';
 
   return <section className="improvement-deliveries" aria-label={t('releaseTitle')}>
     <div className="improvements-toolbar">
       <h4>{t('releaseTitle')}</h4>
       <Button size="compact" disabled={loading || working} onClick={() => {setBefore(undefined); setReload(value => value + 1);}}>{t('refresh')}</Button>
     </div>
-    <p>{t('releaseHelp')}</p>
+    <p>{t(scope==='portal'?'portalReleaseHelp':'releaseHelp')}</p>
     {loading && <FeedbackNotice tone="loading">{t('loading')}</FeedbackNotice>}
     {error!==undefined && <FeedbackNotice tone="error">{t(errorKey)}</FeedbackNotice>}
     {view && <>
@@ -113,6 +113,7 @@ export function ImprovementReleaseObservations({signalId, deliveryRevision, disa
           <strong>{entry.release.version} · {t(entry.outcome)}</strong>
           <time>{new Date(entry.recordedAt).toLocaleString(locale)}</time>
           <small>{t('releaseAcceptance')} #{entry.acceptanceRevision}</small>
+          {'kind' in entry.release && <p>{t('portalReleasedAt')} <time dateTime={entry.release.deployedAt}>{new Date(entry.release.deployedAt).toLocaleString(locale)}</time></p>}
           <code>{entry.release.deploymentId}</code>
           {entry.release.artifactSha256 && <code>{entry.release.artifactSha256}</code>}
           {index===0 && view.latestReleaseStatus && <p>{t(view.latestReleaseStatus==='published'?'releasePublished':'releaseSuperseded')}</p>}
@@ -131,6 +132,7 @@ export function ImprovementReleaseObservations({signalId, deliveryRevision, disa
       {active && <form onSubmit={submit} className="improvement-form">
         <article className="improvement-delivery-report">
           <strong>{active.release.version}</strong>
+          {'kind' in active.release && <p>{t('portalReleasedAt')} <time dateTime={active.release.deployedAt}>{new Date(active.release.deployedAt).toLocaleString(locale)}</time></p>}
           <p><code>{active.release.deploymentId}</code></p>
           {active.release.artifactSha256 && <p><code>{active.release.artifactSha256}</code></p>}
         </article>

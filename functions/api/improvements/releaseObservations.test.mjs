@@ -7,6 +7,8 @@ import { createImprovementsApi } from './service.ts';
 import { createImprovementDeliveriesApi } from './deliveries.ts';
 import { createImprovementReleaseObservationsApi } from './releaseObservations.ts';
 import { readAppReleaseEvidence } from './releaseSource.ts';
+import { readPortalReleaseEvidence } from './portalReleaseSource.ts';
+import { portalReleaseMarkerPath } from '../../../src/shared/portalRelease.ts';
 import { dispatchImprovementRoutes } from './routes.ts';
 import { HttpError } from '../http.ts';
 import { createDataMapApi } from '../dataMap/service.ts';
@@ -26,7 +28,7 @@ async function fixture(t) {
   const core=new TestD1('schemas/core/0004_improvements.sql'), apps=new TestD1('schemas/apps/0001_initial.sql');
   t.after(()=>{core.database.close();apps.database.close();});
   core.database.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY,status TEXT NOT NULL DEFAULT 'active');INSERT INTO users(id) VALUES('alice'),('bob');");
-  for(const file of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql','0016_improvement_release_observations.sql','0017_release_observation_map_index.sql','0019_improvement_release_follow_ups.sql']){
+  for(const file of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql','0016_improvement_release_observations.sql','0017_release_observation_map_index.sql','0019_improvement_release_follow_ups.sql','0020_portal_release_receipts.sql']){
     core.database.exec(readFileSync('schemas/core/'+file,'utf8'));
   }
   for(const appId of ['studio','other']){
@@ -50,6 +52,7 @@ async function fixture(t) {
   const dataMapApi=createDataMapApi({resolveCurrentUser,
     apps:(context,path)=>readMapApps(context,path,fetch,{resolveCurrentUser,signAppsToken}),
     readRelease:readAppReleaseEvidence,
+    readPortalRelease:readPortalReleaseEvidence,
     run:async()=>{throw new Error('unexpected runtime read');}
   });
   const ctx=(input,{key=crypto.randomUUID(),user='alice',query='',headers={}}={})=>({
@@ -69,7 +72,7 @@ async function fixture(t) {
     return handleAppsWorkerRequest(request,env,{waitUntil(){}});
   });
   const payload=acceptanceId=>({acceptanceId,deploymentId:'dp-live',outcome:'improved',evidence:'Empty inbox opened twice after the release.'});
-  return {core,apps,env,api,dataMapApi,improvements,resolveCurrentUser,ctx,signal,reads,reviews,payload,submitted,beforeRead:callback=>{beforeRead=callback}};
+  return {core,apps,env,api,dataMapApi,improvements,deliveries,resolveCurrentUser,ctx,signal,reads,reviews,payload,submitted,beforeRead:callback=>{beforeRead=callback}};
 }
 
 test('the map traces accepted feedback and the task in both directions to the exact released deployment',async t=>{
@@ -311,4 +314,66 @@ test('follow-up lists are bounded and reject inaccessible or changed release evi
   await f.improvements.merge(f.ctx({targetId:target.id,reason:'Consolidate'}),f.signal.id);
   assert.equal((await f.api.read(f.ctx(),f.signal.id)).followUps,null);
   await assert.rejects(read(),{status:404});
+});
+
+test('workspace feedback can observe the verified Portal build and trace it privately in the data map', async t => {
+  const f = await fixture(t);
+  f.env.WORKSPACE_MODULES_JSON='[]';
+  f.env.WORKSPACE_ORG_ID='org';
+  f.env.PORTAL_URL='https://portal.test';
+  let marker;
+  let assetReads=0;
+  f.env.ASSETS={fetch:async input=>{
+    assert.equal(String(input),'https://portal.test'+portalReleaseMarkerPath);
+    assetReads++;
+    return marker ? Response.json(marker) : new Response('<html>Old installation</html>',{headers:{'content-type':'text/html'}});
+  }};
+  const observe = (version, publishedAt='2026-11-30T10:00:01.000Z') => {
+    const deploymentId=crypto.randomUUID(), id=crypto.randomUUID();
+    f.core.database.prepare('INSERT INTO portal_release_receipts VALUES(?,?,?,?,?,?,?)')
+      .run(deploymentId,id,'org',version,'b'.repeat(64),digest,publishedAt);
+    marker={schemaVersion:1,id};
+    return deploymentId;
+  };
+  const {signal} = await f.improvements.create(f.ctx({title:'Studio ownership inbox',description:'Restore the workspace inbox.'}));
+  await f.improvements.propose(f.ctx({objective:'Restore inbox',acceptanceCriteria:'Inbox loads'}),signal.id);
+  const taskDelivery=await f.deliveries.submit(f.ctx({baseRevision:0,report}),signal.id);
+  await assert.rejects(f.api.currentRelease(f.ctx(),signal.id),{status:409});
+  const acceptance=await f.deliveries.review(f.ctx({decision:'accepted',baseRevision:1,deliveryId:taskDelivery.eventId,reason:'Reviewed',confirmed:true}),signal.id);
+  await assert.rejects(f.api.currentRelease(f.ctx(),signal.id),{status:404});
+  marker={schemaVersion:1,id:'forged'};
+  await assert.rejects(f.api.currentRelease(f.ctx(),signal.id),{status:502});
+  marker={schemaVersion:1,id:crypto.randomUUID()};
+  await assert.rejects(f.api.currentRelease(f.ctx(),signal.id),{status:404});
+
+  const first=observe('0.1.0');
+  const withAlias={...f.ctx(),request:new Request('https://pages-alias.test/api/improvements')};
+  await assert.rejects(f.api.currentRelease(withAlias,signal.id),{status:404});
+  const preview=await f.api.currentRelease(f.ctx(),signal.id);
+  assert.deepEqual(preview,{acceptanceId:acceptance.eventId,release:{
+    kind:'portal',deploymentId:first,version:'0.1.0',sourceSha256:'b'.repeat(64),
+    artifactSha256:digest,deployedAt:'2026-11-30T10:00:01.000Z',status:'published'
+  }});
+  const receipt=await f.api.submit(f.ctx({...f.payload(acceptance.eventId),deploymentId:first}),signal.id);
+  const reference=objectRef({kind:'release_observation',id:receipt.id});
+  const feedback=objectRef({kind:'feedback',id:signal.id});
+  const detail=await f.dataMapApi.detail(f.ctx(),reference);
+  assert.equal(detail.object.title,'Portal 0.1.0');
+  assert.equal(detail.edges.length,2);
+  assert.equal(detail.edges.some(edge => edge.from===feedback && edge.to===reference),true);
+  assert.equal((await f.dataMapApi.detail(f.ctx(),feedback)).neighbors.some(item => item.ref===reference),true);
+  assert.doesNotMatch(JSON.stringify(detail),/Empty inbox opened|artifactSha256/);
+
+  const next=observe('0.2.0');
+  assert.equal((await f.api.currentRelease(f.ctx(),signal.id)).release.deploymentId,next);
+  assert.equal((await f.api.read(f.ctx(),signal.id)).latestReleaseStatus,'superseded');
+  await assert.rejects(f.api.submit(f.ctx({...f.payload(acceptance.eventId),deploymentId:first}),signal.id),{status:409,message:'release_not_current'});
+  assert.equal(f.reads.length,0);
+  const before=assetReads;
+  await assert.rejects(f.api.read(f.ctx(undefined,{user:'bob'}),signal.id),{status:404});
+  await assert.rejects(f.dataMapApi.detail(f.ctx(undefined,{user:'bob'}),reference),{status:404});
+  assert.equal(assetReads,before);
+  f.env.WORKSPACE_ORG_ID='another-org';
+  await assert.rejects(f.api.read(f.ctx(),signal.id),{status:404});
+  await assert.rejects(f.dataMapApi.detail(f.ctx(),reference),{status:404});
 });

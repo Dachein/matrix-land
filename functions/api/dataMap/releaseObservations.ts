@@ -1,32 +1,55 @@
 import { objectRef, type MapObject, type ObjectRef } from '../../../src/shared/dataMap.ts';
 import { appReleaseEvidenceSchema, releaseOutcome } from '../../../src/shared/improvementRelease.ts';
+import {portalReleaseEvidenceSchema} from '../../../src/shared/portalRelease.ts';
 import type { PagesContext } from '../env.ts';
 import { HttpError, requireDb } from '../http.ts';
 
 type ReleaseReader = (context: PagesContext, appId: string, deploymentId: string) => Promise<unknown>;
+type PortalReleaseReader = (context: PagesContext, deploymentId: string) => Promise<unknown>;
 type Row = {
-  id: string; signalId: string; taskId: string; appId: string; createdAt: string;
+  id: string; signalId: string; taskId: string; appId: string | null; createdAt: string;
   outcome: string; releaseJson: string;
 };
 const pageSize = 5;
-const source = `
-  SELECT o.id, o.task_id AS taskId, t.signal_id AS signalId, s.subject_id AS appId,
+export function createReleaseObservationMapSource(readRelease?: ReleaseReader, readPortalRelease?: PortalReleaseReader) {
+  const source = `
+  SELECT o.id, o.task_id AS taskId, t.signal_id AS signalId, CASE WHEN s.subject_type='app' THEN s.subject_id END AS appId,
     o.created_at AS createdAt, json_extract(o.input_json, '$.outcome') AS outcome, o.release_json AS releaseJson
   FROM improvement_release_observations o
   JOIN improvement_tasks t ON t.id=o.task_id AND t.author_user_id=o.author_user_id
   JOIN improvement_delivery_events a ON a.id=o.acceptance_id AND a.task_id=t.id AND a.signal_id=t.signal_id
     AND a.author_user_id=o.author_user_id AND a.kind='accepted'
-  JOIN improvement_signals s ON s.id=t.signal_id AND s.author_user_id=o.author_user_id AND s.subject_type='app'
+  JOIN improvement_signals s ON s.id=t.signal_id AND s.author_user_id=o.author_user_id
   JOIN users u ON u.id=o.author_user_id AND u.status='active'
-  WHERE o.author_user_id=?`;
-
-export function createReleaseObservationMapSource(readRelease: ReleaseReader) {
+  WHERE o.author_user_id=? AND (
+    ${readRelease ? "s.subject_type='app'" : '0'} OR ${readPortalRelease ? "(s.subject_type='workspace' AND s.subject_id='current')" : '0'}
+  )`;
   function projector(context: PagesContext) {
     const releases = new Map<string, Promise<unknown>>();
     return async (row: Row) => {
-      const snapshot = appReleaseEvidenceSchema.safeParse(JSON.parse(row.releaseJson));
+      const raw: unknown = JSON.parse(row.releaseJson);
       const outcome = releaseOutcome.safeParse(row.outcome);
-      if (!snapshot.success || !outcome.success || snapshot.data.appId !== row.appId || snapshot.data.status !== 'published') {
+      if (row.appId === null) {
+        const saved = portalReleaseEvidenceSchema.safeParse(raw);
+        if (!readPortalRelease || !saved.success || !outcome.success || saved.data.status !== 'published') {
+          throw new HttpError(502, 'data_map_release_observation_invalid');
+        }
+        const {deploymentId, version, artifactSha256, sourceSha256, deployedAt} = saved.data;
+        const key = 'portal:' + deploymentId;
+        const read = releases.get(key) ?? readPortalRelease(context, deploymentId);
+        releases.set(key, read);
+        const current = portalReleaseEvidenceSchema.safeParse(await read);
+        if (!current.success || current.data.deploymentId !== deploymentId || current.data.version !== version ||
+            current.data.artifactSha256 !== artifactSha256 || current.data.sourceSha256 !== sourceSha256 ||
+            current.data.deployedAt !== deployedAt) throw new HttpError(502, 'data_map_release_observation_invalid');
+        return {
+          node: {ref: objectRef({kind:'release_observation',id:row.id}), kind:'release_observation',
+            title:'Portal ' + version, status:outcome.data, source:'core', observedAt:row.createdAt} satisfies MapObject,
+          signalId:row.signalId, taskId:row.taskId
+        };
+      }
+      const snapshot = appReleaseEvidenceSchema.safeParse(raw);
+      if (!readRelease || !snapshot.success || !outcome.success || snapshot.data.appId !== row.appId || snapshot.data.status !== 'published') {
         throw new HttpError(502, 'data_map_release_observation_invalid');
       }
       const { appId, deploymentId, version, artifactSha256 } = snapshot.data;

@@ -731,3 +731,11 @@ Portal `/incoming` 和 `/referrers` 读取接口与 MCP `ontology_data_read` 的
 2026-11-30，本地使用真实 Apps Worker、签名请求和 SQLite 通过 9 项发布观察测试。Chromium 英文桌面与 WebKit 320px 中文界面验证了后续反馈分组、历史时段、直达链接、长标题换行及 Apps 撤权。所有 19 项 core 迁移在空库通过完整性及外键检查。测试工作区使用合成反馈与应用记录。
 
 2026-11-30，GitHub 两项检查通过，本地 2,577 项代码测试通过。试用环境部署 `77d10163abbd5549b3a2b40c53552aacb1e05a93`，127 项线上核验全部通过，包括 core 0019、索引使用、历史后续反馈接口匿名请求 401 和 Portal 构建匹配。试用页面使用隔离测试数据复验英文桌面、320px 中文窄屏及 24 项响应式用例。试用库中的 App 发布观察记录数为 0，真实账号的反馈与效果核对待验收。发布验证确认独立官网继续使用自身的生产部署。 [PR #38](https://github.com/Dachein/matrix-land/pull/38)
+
+## D1 工作区反馈与 Portal 发布凭据
+
+工作区事项（`workspace/current`）接受交付后，可以关联试用工作台等当前安装的 Portal 部署。Studio 交接请求等平台功能依照工作区事项建档。观察保留部署 ID、发布时间、源码指纹、准备发布的制品摘要及人工结论。数据地图在反馈和任务旁显示本人发布观察，并提供返回改进中心的链接。
+
+标准安装器在准备好的 Pages 制品中写入一次性发布标识。健康检查之后，安装器核对 Pages 项目的生产部署、部署元数据与正式域名实际返回的标识，再将凭据写入 Core `0020_portal_release_receipts.sql`。工作台通过当前 Pages 静态资源确认正在服务的发布，并关联同一安装的凭据。历史凭据只追加。安装器中断后可识别已经上传的部署，继续完成核对。 [Pages 项目接口](https://developers.cloudflare.com/api/resources/pages/subresources/projects/methods/get/) · [Pages Functions 静态资源绑定](https://developers.cloudflare.com/pages/functions/api-reference/)
+
+安装器和发布观察的 31 项专项测试通过。测试覆盖上传响应丢失、线上标识不匹配、旧版部署未登记、别名域名、跨安装读权限、版本替换及数据地图关联。已有 App 发布观察使用原有 Apps 台账。工作区观察目前在 Portal 数据地图中可见，真实账号的工作区反馈、交付和效果核对仍待验收。

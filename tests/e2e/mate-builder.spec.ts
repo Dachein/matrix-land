@@ -144,6 +144,45 @@ test("keeps the Mate Code immutable and exposes one stable access link with the 
   await expect(builder.getByRole("link", { name: "Open Standalone chat" })).toHaveCount(0);
 });
 
+for (const [locale, width] of [["en", 1440], ["zh-CN", 320]] as const) {
+  test(`improvement read stays opt-in and fits the Mate Builder at ${width}px in ${locale}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.addInitScript(value => window.localStorage.setItem("workspace-ai:locale", value), locale);
+    await mockPortalApis(page);
+    const zh = locale === "zh-CN";
+    const mate = editableMateFixture();
+    await page.route("**/api/apps/mates/default", route => route.fulfill({ json: { mate: { ...mate, isDefault: true } } }));
+    await page.route("**/api/apps/mates/fixed-code", route => route.fulfill({ json: { mate } }));
+    await page.route("**/api/apps/mcp-apps", route => route.fulfill({ json: { apps: [] } }));
+    await page.route("**/k/api/knowledge-services?view=card", route => route.fulfill({ json: { services: [] } }));
+    await page.route("**/k/api/editable-folders", route => route.fulfill({ json: { items: [] } }));
+    await page.route("**/api/llm-gateway/access", route => route.fulfill({ json: { modelOptions: [
+      { displayName: "DeepSeek V4 Flash", id: "tencent-deepseek-v4-flash" }
+    ] } }));
+    await page.route("**/api/apps/mates/fixed-code/draft", route => {
+      const draft = route.request().postDataJSON();
+      return route.fulfill({ json: { mate: { ...mate, draftManifest: draft.manifest, draftRevision: mate.draftRevision + 1 } } });
+    });
+    await page.route("**/api/apps/mates/fixed-code/deploy", route => route.fulfill({ json: { release: { id: mate.previewReleaseId } } }));
+    await page.goto("/mate");
+    await page.getByRole("button", { name: zh ? "设置" : "Settings", exact: true }).click();
+    const builder = page.getByRole("dialog", { name: "Mate Builder" });
+    const toggle = builder.getByRole("switch", { name: zh ? "改进事项" : "Improvements", exact: true });
+    await expect(toggle).not.toBeChecked();
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await expect(toggle).toBeChecked();
+    await expect(builder.getByRole("switch", { name: zh ? "业务数据" : "Business data", exact: true })).not.toBeChecked();
+    await expect.poll(() => toggle.evaluate(element => {
+      const group = element.closest(".mateCapacityGroup")!;
+      return group.scrollWidth <= group.clientWidth + 1 && document.documentElement.scrollWidth === window.innerWidth;
+    })).toBe(true);
+    const draftRequest = page.waitForRequest(request => request.url().endsWith("/fixed-code/draft") && request.method() === "PUT");
+    await builder.getByRole("button", { name: zh ? "保存并预览" : "Save and Preview", exact: true }).click();
+    expect((await draftRequest).postDataJSON().manifest.resources.mcpCapacity.improvements).toEqual({ mode: "all" });
+  });
+}
+
 function editableMateFixture() {
   const soul = { content: "# Soul", digest: "sha256:soul", id: "fixed-code-soul", kind: "soul", version: 1 };
   const handbook = { content: "# Handbook", digest: "sha256:handbook", id: "fixed-code-handbook", kind: "handbook", version: 1 };

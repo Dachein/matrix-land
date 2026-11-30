@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.14.0";
+export const WORKSPACE_MCP_VERSION = "4.15.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -439,6 +439,7 @@ const CAPABILITY_PACKS: Array<Omit<McpHandbookCapabilityPack, "count">> = [
 const INSTALLATION_CHECK_TOOL_NAMES = new Set(["ping_who_am_i"]);
 
 export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
+  {id:"agent-improvement-handoff",title:"Improvement handoff",titleZh:"Agent 改进任务交接",description:"Use the recurrence report ID with improvement_read release_origin to resolve its exact earlier observation. Enable Improvements separately in each published Agent that needs to read the invoking user's private improvement records.",descriptionZh:"用复发反馈 ID 调用 improvement_read 的 release_origin，可以核对对应的历史观察。需要读取调用用户私有改进记录的 Agent，须分别在各自的发布版本中启用「改进事项」。"},
   {id:"agent-release-observations",title:"Release observations for Agents",titleZh:"Agent 读取发布观察",description:"Call improvement_read with release_observations and the private report id. Use release_follow_ups with that report id and an observationId to recheck a release and read its feedback window. Review the reports before interpreting recurrence.",descriptionZh:"用私有反馈 ID 调用 improvement_read 的 release_observations。传入该反馈 ID 与 observationId 调用 release_follow_ups，重新核对部署并查看对应时段的后续反馈。复发情况需要核对反馈。"},
   {id:"release-evidence-map",title:"Trace release evidence",titleZh:"追溯发布证据",description:"Call data_map_read with action get and the observation mapRef. Follow uses_acceptance, accepts_delivery and checks_candidate to read the recorded acceptance, delivery and verification. Verification applies to the referenced candidate and test suite version. Both read scopes are required.",descriptionZh:"用观察的 mapRef 调用 data_map_read 的 get 动作，沿 uses_acceptance、accepts_delivery 和 checks_candidate 读取对应验收、交付和验证。验证适用于引用的候选包与用例版本。需要数据地图和改进事项读权限。"},
   {id:"ontology-contracts",title:"Versioned business models",titleZh:"版本化业务模型",description:"Read source-authorized type, property, relationship and unbound action contracts. Validate record shape against an explicit immutable version.",descriptionZh:"读取来源权限约束的类型、字段、关系及未绑定动作契约，按指定的不可覆盖版本校验记录结构。"},
@@ -636,6 +637,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 ];
 
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
+  {version:"4.15.0",releasedAt:"2026-11-30",changes:["Read a recurrence's exact historical observation with improvement_read release_origin. Published Agents can opt in to read private improvement records using the invoking user's permissions."],changesZh:["用 improvement_read 的 release_origin 读取复发对应的历史发布观察。已发布的 Agent 可单独启用改进事项读取能力，沿用调用用户的权限。"]},
   {version:"4.12.0",releasedAt:"2026-11-30",changes:["Read Portal and App observations and their feedback windows under the improvement read scope. Portal observations are also linked from feedback and tasks through data_map_read with both read scopes."],changesZh:["通过改进读权限查看 Portal 与应用的发布观察及后续反馈时段。同时授予数据地图和改进事项读权限后，可从反馈和任务追到 Portal 观察。"]},
   {version:"4.13.0",releasedAt:"2026-11-30",changes:["Follow release observations to the recorded acceptance, delivery and candidate verification through data_map_read with both read scopes."],changesZh:["同时授予数据地图和改进事项读权限后，可用 data_map_read 从发布观察追溯对应验收、交付和候选验证。"]},
   {version:"4.14.0",releasedAt:"2026-11-30",changes:["Release follow-ups include a separate list of user-reported recurrences linked to the selected observation. The data map connects each report to its original observation."],changesZh:["发布后续反馈增加用户针对该观察报告的复发列表，数据地图可以从复发反馈追溯原发布观察。"]},

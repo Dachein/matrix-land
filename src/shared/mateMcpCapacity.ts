@@ -1,5 +1,6 @@
 export const MATE_MCP_CAPACITY_CHILDREN = {
   business_data: ["ontology_records"],
+  improvements: ["read"],
   ai_capacity: ["models", "web", "image", "video", "audio", "jev"],
   forum_hub: ["forum_read", "forum_write", "forum_media", "hub_discovery", "hub_skill"]
 } as const;
@@ -16,8 +17,10 @@ export type MateMcpCapacitySelection =
   | { mode: "none" }
   | { mode: "selected"; children: string[] };
 
-export type MateMcpCapacity = Record<Exclude<MateMcpCapacityGroup, "business_data">, MateMcpCapacitySelection>
-  & { business_data?: MateMcpCapacitySelection };
+const optInGroups = ["business_data", "improvements"] as const;
+type OptInGroup = typeof optInGroups[number];
+export type MateMcpCapacity = Record<Exclude<MateMcpCapacityGroup, OptInGroup>, MateMcpCapacitySelection>
+  & Partial<Record<OptInGroup, MateMcpCapacitySelection>>;
 
 export const DEFAULT_MATE_MCP_CAPACITY: MateMcpCapacity = {
   business_data: { mode: "none" },
@@ -77,8 +80,8 @@ export function isMateMcpCapacity(value: unknown): value is MateMcpCapacity {
   if (Object.keys(groups).some((key) => !(key in MATE_MCP_CAPACITY_CHILDREN))) return false;
   return (Object.keys(MATE_MCP_CAPACITY_CHILDREN) as MateMcpCapacityGroup[]).every((group) => {
     const selection = groups[group];
-    // Existing immutable releases predate this opt-in group and remain valid with no access.
-    if (group === "business_data" && selection === undefined && !Object.hasOwn(groups, group)) return true;
+    // Existing releases can omit opt-in groups and have no access to their tools.
+    if (optInGroups.some((optional) => optional === group) && !Object.hasOwn(groups, group)) return true;
     if (!selection || typeof selection !== "object" || Array.isArray(selection)) return false;
     const item = selection as Record<string, unknown>;
     if (item.mode === "all" || item.mode === "none") return Object.keys(item).length === 1;

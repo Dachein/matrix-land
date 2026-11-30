@@ -10,7 +10,7 @@ import { HttpError, type Env, type Principal } from '../types.ts';
 import {readMcpImprovementRelease} from './improvementRelease.ts';
 
 export async function callImprovementTool(name: string, args: Record<string, unknown>, env: Env, principal: Principal, requestId?: string) {
-  const read = ['improvement_list','improvement_get','improvement_executions','improvement_deliveries','improvement_verifications','improvement_verification_result','improvement_release_observations','improvement_release_follow_ups'].includes(name);
+  const read = ['improvement_list','improvement_get','improvement_executions','improvement_deliveries','improvement_verifications','improvement_verification_result','improvement_release_observations','improvement_release_follow_ups','improvement_release_origin'].includes(name);
   assertScope(principal, [read ? 'workspace:improvements:read' : 'workspace:improvements:write']);
   const context = Object.fromEntries(Object.entries({
     agentType: principal.agentType, clientId: principal.clientId, connectionId: principal.connectionId,
@@ -59,8 +59,9 @@ export async function callImprovementTool(name: string, args: Record<string, unk
       case 'improvement_deliver': return await deliveries.submit(ctx,String(id));
       case 'improvement_verifications': return await verification.read(ctx,String(id));
       case 'improvement_verification_result': return await verification.result(ctx,String(id),String(args.requestId));
-      case 'improvement_release_observations': return await readMcpImprovementRelease(request,env,principal,deps.resolveCurrentUser,String(id));
-      case 'improvement_release_follow_ups': return await readMcpImprovementRelease(request,env,principal,deps.resolveCurrentUser,String(id),String(args.observationId));
+      case 'improvement_release_observations': return await readMcpImprovementRelease(request,env,principal,deps.resolveCurrentUser,String(id),{action:'observations'});
+      case 'improvement_release_follow_ups': return await readMcpImprovementRelease(request,env,principal,deps.resolveCurrentUser,String(id),{action:'follow_ups',observationId:String(args.observationId)});
+      case 'improvement_release_origin': return await readMcpImprovementRelease(request,env,principal,deps.resolveCurrentUser,String(id),{action:'origin'});
       case 'improvement_submit_candidate': {
         const saved = await verification.submitCandidate(ctx,String(id));
         const { id: candidateId, summary, sha256, actorKind, createdAt } = saved.candidate;

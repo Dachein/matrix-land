@@ -38,6 +38,10 @@ export function isMailboxReadTool(tool: WorkspacePassRuntimeTool) {
   return ["mail_list", "mail_get", "mail_get_attachment"].includes(tool.name) && tool.runtimePolicy.writeMode === "never";
 }
 
+export function canReadImprovementContext(definition: RuntimeDefinition, mode: RuntimeMode) {
+  return mode === "live" && mateCapacityIncludes(definition.release.manifest.resources.mcpCapacity?.improvements, "read");
+}
+
 export async function executeConversationWorkspacePassRead(
   env: RuntimeEnv,
   definition: RuntimeDefinition,
@@ -52,7 +56,13 @@ export async function executeConversationWorkspacePassRead(
   }
   // A provisioned owner mailbox is already scoped by user, org and Mate at
   // the mail service. It does not require granting generic Workspace MCP access.
-  if (!isMailboxReadTool(tool) || !canReadOwnMailbox(definition, principal, mode)) assertRuntimeMcpToolScope(definition, tool);
+  if (tool.name === "improvement_read") {
+    if (!canReadImprovementContext(definition, mode) || tool.runtimePolicy.writeMode !== "never") {
+      throw new RuntimeHttpError(403, "mcp_capacity_not_bound");
+    }
+  } else if (!isMailboxReadTool(tool) || !canReadOwnMailbox(definition, principal, mode)) {
+    assertRuntimeMcpToolScope(definition, tool);
+  }
   if (runtimeWorkspacePassWriteRisk(tool, argumentsValue)) {
     throw new RuntimeHttpError(403, "workspace_pass_write_requires_task_approval");
   }

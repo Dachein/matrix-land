@@ -299,6 +299,14 @@
           "additionalProperties": false,
           "required": ["ai_capacity", "forum_hub"],
           "properties": {
+            "business_data": {
+              "type": "object", "additionalProperties": false, "required": ["mode"],
+              "properties": { "mode": { "enum": ["all", "none"] } }
+            },
+            "improvements": {
+              "type": "object", "additionalProperties": false, "required": ["mode"],
+              "properties": { "mode": { "enum": ["all", "none"] } }
+            },
             "ai_capacity": {
               "oneOf": [
                 { "type": "object", "additionalProperties": false, "required": ["mode"], "properties": { "mode": { "enum": ["all", "none"] } } },

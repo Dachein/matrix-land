@@ -3,6 +3,7 @@ import { loadRuntimeDefinition } from './controlPlane.ts';
 import { readDelegationOrigin } from './delegationScope.ts';
 import { createTask, readTask } from './storage.ts';
 import { executionLimits } from './taskExecutionBudget.ts';
+import { taskImprovementContext } from './taskImprovementContext.ts';
 import { RuntimeHttpError, type RuntimeDefinition, type RuntimeEnv, type RuntimePrincipal } from './types.ts';
 
 export const delegationInputSchema = z.object({
@@ -53,6 +54,7 @@ export async function delegateTask(env: RuntimeEnv, definition: RuntimeDefinitio
     task = await createTask(env.RUNTIME_DB,target,delegatedPrincipal,'live',{
       channel:'mate_call',expectedReleaseId:pin.releaseId,
       instruction:`${input.instruction}\n\nAcceptance criteria:\n${input.acceptanceCriteria}`,
+      context:taskImprovementContext(parent.context),
       executionLimits:{...limits,timeoutSeconds:Math.max(10,remaining)}
     },{...options,...(remaining<10?{replayOnly:true}:{})});
   } catch (error) {

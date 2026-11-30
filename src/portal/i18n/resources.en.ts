@@ -1,6 +1,12 @@
 import type { TranslationResource } from "./resources";
 
 export const en: TranslationResource = {
+  "admin.plugins.install": "Install in workspace",
+  "admin.plugins.remove": "Uninstall from workspace",
+  "admin.plugins.notInstalled": "Not installed",
+  "admin.plugins.installedDisabled": "Installed and disabled",
+  "admin.plugins.installImpact": "Register the bundled plugin in this workspace. It starts disabled and can be enabled after its connection settings are ready.",
+  "admin.plugins.removeImpact": "Uninstall the plugin from this workspace and stop new requests through it. Provider settings, existing data and change history are retained.",
   "admin.plugins.entra.enabled": "Microsoft sign-in allowed",
   "admin.plugins.entra.disabled": "Microsoft sign-in disabled",
   "admin.plugins.entra.enable": "Enable Microsoft sign-in",

@@ -18,7 +18,7 @@ export function createAdminPluginDispatcher(authorize:(context:PagesContext)=>Pr
   if(path==='admin/plugins/entra/lifecycle')return proxyEntraLifecycle(context);
   const {moduleEnabled,configured}=liteLlmDependencies(context);
   const lifecycle=await readLiteLlmAdmission(context.env.DB);
-  const status=!lifecycle.enabled||!moduleEnabled?'disabled':!configured?'configuration_required':'available';
+  const status=!lifecycle.installed?'not_installed':!lifecycle.enabled||!moduleEnabled?'disabled':!configured?'configuration_required':'available';
   const manifest={...liteLlmAdminManifest,status,lifecycle,dependencies:{moduleEnabled,configured}};
   const reply=(body:unknown,status=200)=>json(body,{status,headers:{'cache-control':'no-store'}});
   if(path==='admin/plugins'&&context.request.method==='GET')return reply({apiVersion:1,plugins:[manifest,{id:'entra',kind:'identity',status:'check_required',lifecycleEndpoint:'/api/admin/plugins/entra/lifecycle',requiredRole:'admin'}]});
@@ -30,6 +30,7 @@ export function createAdminPluginDispatcher(authorize:(context:PagesContext)=>Pr
   const prefix='admin/plugins/litellm/v1';
   if(path===prefix&&context.request.method==='GET')return reply(manifest);
   if(!path.startsWith(prefix+'/'))return reply({error:'admin_plugin_route_not_found'},404);
+  if(!lifecycle.installed)return reply({error:'admin_plugin_not_installed'},409);
   if(!lifecycle.enabled)return reply({error:'admin_plugin_disabled'},409);
   if(!moduleEnabled)return reply({error:'module_not_enabled',module:'models'},404);
   if(!configured)return reply({error:'admin_plugin_not_configured',plugin:'litellm'},503);

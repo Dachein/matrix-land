@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {TestD1} from '../../../tests/integrations/fixtures.mjs';
 import {createAdminPluginDispatcher} from './routes.ts';
 import {dispatchApiRoute} from '../routes.ts';
 import {readLiteLlmAdmission,readLiteLlmLifecycle,updateLiteLlmLifecycle} from './lifecycle.ts';
 import {liteLlmAdminManifest} from '../../../packages/admin-litellm/src/plugin.ts';
-function setup(t){
+function setup(t,{beforeRegistration}={}){
  const db=new TestD1(new URL('../../../schemas/core/0010_admin_plugin_lifecycle.sql',import.meta.url));t.after(()=>db.database.close());
+ beforeRegistration?.(db.database);
+ db.database.exec(readFileSync(new URL('../../../schemas/core/0015_admin_plugin_registration.sql',import.meta.url),'utf8'));
  const env={DB:db,WORKSPACE_MODULES_JSON:'["models"]',LITELLM_URL:'https://provider.test',LITELLM_PROVISIONING_KEY:'synthetic-secret'};
  const context=(input,overrides={},key=crypto.randomUUID())=>({env:{...env,...overrides},request:new Request('https://portal.test/api/admin/plugins/litellm/lifecycle',{method:input?'POST':'GET',headers:{'content-type':'application/json','idempotency-key':key},...(input?{body:JSON.stringify(input)}:{})})});
  const input=(baseRevision,enabled,reason='Test change')=>({baseRevision,enabled,pluginVersion:liteLlmAdminManifest.version,reason});
@@ -14,7 +17,7 @@ function setup(t){
  return{db,env,context,input,update};
 }
 test('lifecycle persists disable/enable with immutable actor evidence and no credential storage',async t=>{
- const x=setup(t);assert.deepEqual(await readLiteLlmAdmission(x.db),{enabled:true,revision:0,updatedAt:null});
+ const x=setup(t);assert.deepEqual(await readLiteLlmAdmission(x.db),{installed:true,enabled:true,revision:0,updatedAt:null});
  const off=await x.update(x.input(0,false));assert.equal(off.lifecycle.enabled,false);assert.equal(off.lifecycle.revision,1);
  assert.equal(off.events[0].actorUserId,'admin');assert.equal(off.events[0].pluginVersion,liteLlmAdminManifest.version);
  assert.doesNotMatch(JSON.stringify(off),/synthetic-secret|provider.test|requestKey/);
@@ -86,4 +89,41 @@ test('missing lifecycle database fails closed before plugin calls',async t=>{
  await assert.rejects(route({...x.context(),env:{...x.env,DB:undefined}},{},'admin/plugins/litellm/v1/allocations'),{status:503});
  x.db.database.exec('DROP TRIGGER admin_plugin_events_no_delete; DROP TABLE admin_plugin_events');
  await assert.rejects(route(x.context(),{},'admin/plugins/litellm/v1/allocations'),/no such table/);
+});
+
+test('registration migration preserves the installed state and old audit entries',async t=>{
+ const x=setup(t,{beforeRegistration:db=>db.prepare('INSERT INTO admin_plugin_events VALUES(?,?,?,?,?,?,?,?,?)')
+  .run('litellm',1,0,liteLlmAdminManifest.version,0,'admin','historical-key','Historical change','2026-11-01T00:00:00Z')});
+ const result=await readLiteLlmLifecycle(x.context());
+ assert.deepEqual(result.lifecycle,{installed:true,enabled:false,revision:1,updatedAt:'2026-11-01T00:00:00Z'});
+ assert.equal(result.events[0].operation,'toggle');
+ const retry=await x.update(x.input(0,false,'Historical change'),'admin',{},'historical-key');
+ assert.equal(retry.replayed,true);
+});
+
+test('LiteLLM uninstall blocks both routes and reinstall leaves management off until dependencies are ready',async t=>{
+ const x=setup(t),change=(operation,baseRevision)=>({operation,baseRevision,pluginVersion:liteLlmAdminManifest.version,reason:'Change registration'});
+ const remove=change('remove',0),disabledConfig={WORKSPACE_MODULES_JSON:'[]',LITELLM_PROVISIONING_KEY:''};
+ const removed=await x.update(remove,'admin',disabledConfig,'remove-key');
+ assert.equal(removed.lifecycle.installed,false);assert.equal(removed.lifecycle.enabled,false);
+ assert.equal(removed.events[0].operation,'remove');
+ const route=createAdminPluginDispatcher(async()=>({id:'admin'})),never=new Proxy({},{get(){throw Error('provider-must-not-run');}});
+ const manifest=await(await route(x.context(),never,'admin/plugins/litellm/v1')).json();
+ assert.equal(manifest.status,'not_installed');
+ const blocked=await route(x.context(),never,'admin/plugins/litellm/v1/allocations');
+ assert.equal(blocked.status,409);assert.equal((await blocked.json()).error,'admin_plugin_not_installed');
+ await assert.rejects(dispatchApiRoute(x.context(),never,'llm-gateway/admin/allocations'),{status:409,message:'admin_plugin_not_installed'});
+ await assert.rejects(x.update(x.input(1,true)),{status:409,message:'admin_plugin_not_installed'});
+ assert.throws(()=>x.db.database.prepare('INSERT INTO admin_plugin_events(plugin_id,revision,enabled,plugin_version,base_revision,actor_user_id,request_key,reason,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
+  .run('litellm',2,1,liteLlmAdminManifest.version,1,'admin','legacy-enable','Legacy enable','2026-11-02T00:00:00Z'),/admin_plugin_not_installed/);
+ const install=change('install',1);
+ const installed=await x.update(install,'admin',disabledConfig,'install-key');
+ assert.equal(installed.lifecycle.installed,true);assert.equal(installed.lifecycle.enabled,false);
+ assert.deepEqual(installed.events.map(event=>event.operation),['install','remove']);
+ await assert.rejects(x.update(x.input(2,true),'admin',disabledConfig),{status:409,message:'admin_plugin_dependencies_missing'});
+ assert.equal((await x.update(x.input(2,true))).lifecycle.enabled,true);
+ assert.equal((await x.update(remove,'admin',disabledConfig,'remove-key')).replayed,true);
+ await assert.rejects(x.update({...install,operation:'remove'},'admin',disabledConfig,'install-key'),{status:409,message:'idempotency_key_conflict'});
+ await assert.rejects(x.update({...change('remove',3),enabled:false}),{status:400});
+ assert.equal((await readLiteLlmAdmission(x.db)).revision,3);
 });

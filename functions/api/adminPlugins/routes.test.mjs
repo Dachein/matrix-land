@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {TestD1} from '../../../tests/integrations/fixtures.mjs';
 const db=new TestD1(new URL('../../../schemas/core/0001_initial.sql',import.meta.url));
 db.database.exec(readFileSync(new URL('../../../schemas/core/0010_admin_plugin_lifecycle.sql',import.meta.url),'utf8'));
+db.database.exec(readFileSync(new URL('../../../schemas/core/0015_admin_plugin_registration.sql',import.meta.url),'utf8'));
 db.database.prepare("INSERT INTO teams(id,name,slug) VALUES('team-ai-adoption','Synthetic team','synthetic')").run();
 after(()=>db.database.close());
 import assert from 'node:assert/strict';

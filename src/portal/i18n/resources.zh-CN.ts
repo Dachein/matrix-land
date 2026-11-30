@@ -1,4 +1,10 @@
 export const zhCN = {
+  "admin.plugins.install": "安装到工作区",
+  "admin.plugins.remove": "从工作区卸载",
+  "admin.plugins.notInstalled": "未安装",
+  "admin.plugins.installedDisabled": "已安装，待启用",
+  "admin.plugins.installImpact": "将随工作台提供的插件安装到当前工作区。安装后保持停用，连接设置就绪后可启用。",
+  "admin.plugins.removeImpact": "从当前工作区卸载插件，并停止通过它发起的新请求。提供方设置、已有数据和变更记录会保留。",
   "admin.plugins.entra.enabled": "允许 Microsoft 登录",
   "admin.plugins.entra.disabled": "已停用 Microsoft 登录",
   "admin.plugins.entra.enable": "启用 Microsoft 登录",

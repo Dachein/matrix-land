@@ -14,7 +14,7 @@ function text(value: unknown, max: number): string {
   }
   return value.trim();
 }
-export async function body(request: Request): Promise<Record<string, unknown>> {
+export async function body(request: Request, maxBytes = 32768): Promise<Record<string, unknown>> {
   // Bound bytes before JSON parsing, including requests without Content-Length.
   if (!request.headers.get('content-type')?.includes('application/json')) throw new HttpError(415, 'json_required');
   const reader = request.body?.getReader();
@@ -24,7 +24,7 @@ export async function body(request: Request): Promise<Record<string, unknown>> {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > 32768) { await reader.cancel(); throw new HttpError(413, 'improvement_input_too_large'); }
+    if (size > maxBytes) { await reader.cancel(); throw new HttpError(413, 'improvement_input_too_large'); }
     chunks.push(value);
   }
   const bytes = new Uint8Array(size); let offset = 0;
@@ -143,6 +143,7 @@ export function createImprovementsApi(deps: { resolveCurrentUser(context: PagesC
           AND EXISTS(SELECT 1 FROM improvement_merges WHERE id=?)`).bind(targetId,id,user.id,attempt)
       ]); } catch(error) {
         if(String(error).includes("improvement_execution_active"))throw new HttpError(409,"improvement_execution_active");
+        if(String(error).includes("improvement_verification_active"))throw new HttpError(409,"improvement_verification_active");
         throw error;
       }
       const merge = await db.prepare('SELECT id, target_signal_id AS targetId, original_target_id AS originalTargetId, reason FROM improvement_merges WHERE source_signal_id=? AND author_user_id=?').bind(id,user.id).first<{id:string;targetId:string;originalTargetId:string;reason:string}>();

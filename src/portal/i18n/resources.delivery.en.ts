@@ -3,7 +3,7 @@ export const deliveryEn: Record<keyof typeof deliveryZhCN,string> = {
   historical:'Viewing a historical delivery. The status above belongs to the latest delivery.', runDisabled:'Enable Agent Runtime to link a run.',
   title:'Delivery and review', draft:'No delivery yet', submitted:'Awaiting review', accepted:'Accepted', rejected:'Changes requested', reopened:'Reopened',
   help:'Report the change and each acceptance check, then review against the task criteria. This does not execute code or publish changes.',
-  claims:'Check outcomes and external links are supplied by the reporter. The platform has not independently run these tests or verified external content.',
+  claims:'The checks below and external links are supplied by the reporter. Any independent verification evidence is shown separately.',
   new:'Submit a delivery report', summary:'Change summary', criterion:'Acceptance check', outcome:'Reported outcome', evidence:'Method and evidence',
   passed:'Reported passed', failed:'Reported failed', not_run:'Not checked', addCheck:'Add check', remove:'Remove',
   artifacts:'Artifacts and versions', label:'Name', url:'HTTPS link', version:'Version or commit (optional)', addArtifact:'Add artifact',

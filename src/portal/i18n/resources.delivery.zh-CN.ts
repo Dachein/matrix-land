@@ -2,7 +2,7 @@ export const deliveryZhCN = {
   historical:'正在查看历史交付；上方状态属于最新交付。', runDisabled:'启用 Agent Runtime 后可以关联运行记录。',
   title:'交付与验收', draft:'尚无交付', submitted:'待验收', accepted:'已接受', rejected:'需修改', reopened:'已重新打开',
   help:'提交修改说明和逐项检查结果，由你对照任务验收标准确认。此处不会执行代码或自动发布。',
-  claims:'检查结果和外部链接由报告者提供，平台未独立运行这些测试或验证外部内容。',
+  claims:'以下逐项检查和外部链接由报告者填写；独立验证证据另行展示。',
   new:'提交交付报告', summary:'修改说明', criterion:'验收项', outcome:'报告结果', evidence:'检查方法与证据',
   passed:'报告通过', failed:'报告失败', not_run:'尚未检查', addCheck:'增加验收项', remove:'移除',
   artifacts:'交付物与版本', label:'名称', url:'HTTPS 链接', version:'版本或提交标识（可选）', addArtifact:'增加交付物',

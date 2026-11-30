@@ -1,4 +1,5 @@
 export interface Env {
+  WORKSPACE_VERIFICATION_ENABLED?: string;
   WORKSPACE_MATE_EMAIL_DOMAIN?: string;
   WORKSPACE_EMAIL_ROUTING_DOMAIN?: string;
   WORKSPACE_MAIL_URL?: string;

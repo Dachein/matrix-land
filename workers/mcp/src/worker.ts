@@ -1,4 +1,5 @@
 import {receiveRuntimeFailureRequest} from './execution/runtimeFailureIntake.ts';
+import {handleVerificationRun} from './verification/http.ts';
 import { missingConfiguration } from "../../../src/shared/requiredConfiguration.ts";
 import { assertScope, resolvePrincipal } from "./auth.ts";
 import { getMateArtifact, mateArtifactContentDisposition } from "../../../src/shared/mateArtifacts.ts";
@@ -43,6 +44,11 @@ export async function handleWorkspaceMcpWorkerRequest(
   try {
     const url = new URL(request.url);
     const path = normalizePath(url.pathname);
+    const verificationMatch=/^\/internal\/improvements\/verifications\/([a-f0-9-]{36})\/run$/.exec(path);
+    if(verificationMatch){
+      try{return json(await handleVerificationRun(request,env,verificationMatch[1]),{headers:{'Cache-Control':'private, no-store'}});}
+      catch(error){const response=errorResponse(error,requestId,env,request);response.headers.set('Cache-Control','private, no-store');return response;}
+    }
 
     const artifactMatch = path.match(/^\/artifacts\/([^/]+)\/([^/]+)\/([^/]+)\/(art_[0-9a-f-]{36})$/);
     if (request.method === "GET" && artifactMatch) {

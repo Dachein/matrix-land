@@ -1466,7 +1466,7 @@ describe("shared Mate Runtime", () => {
     bindings.MATE_PREVIEW_JWT_SECRET="portal-execution-test-secret-at-least-32-characters";
     const core=new TestD1("schemas/core/0004_improvements.sql");t.after(()=>core.database.close());
     core.database.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY);INSERT INTO users VALUES('user-a'),('user-b');");
-    for(const name of ["0005_improvement_sources.sql","0006_improvement_intake_merges.sql","0008_improvement_deliveries.sql","0009_improvement_executions.sql"])core.database.exec(readFileSync("schemas/core/"+name,"utf8"));
+    for(const name of ["0005_improvement_sources.sql","0006_improvement_intake_merges.sql","0008_improvement_deliveries.sql","0009_improvement_executions.sql","0012_improvement_verifications.sql"])core.database.exec(readFileSync("schemas/core/"+name,"utf8"));
     const resolveCurrentUser=async context=>({id:context.user??"user-a",name:"Test user",email:"user@example.test",team:"org-1"});
     let loseCreate=true;const signed=[];
     const portal=createMatePreviewSessionApi({resolveCurrentUser,httpError:(status,code)=>new PortalHttpError(status,code),

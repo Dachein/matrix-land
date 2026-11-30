@@ -76,6 +76,16 @@ node packages/installer/src/cli.mjs claim-token <实例标识>
 
 先使用邮箱验证码登录并认领所有权，再在运行与验收页绑定 Microsoft 身份，完成真实 Entra 登录。使用稳定的租户与对象标识关联身份，不按邮箱前缀推断人员或部门。当前版本支持 Client Secret，不包含证书断言登录。
 
+## 隔离验证（开发分支能力）
+
+默认配置为 `"verification": {"mode":"disabled"}`。在 Portal 的改进事项中可准备用例、保存候选包并查看历史验证结果。确认新用例或发起验证前需显式启用隔离运行。确认用例和保存候选包本身不会执行代码。Portal 流程已完成本地验收，托管环境的隔离运行仍待验收。
+
+启用配置为 `"verification": {"mode":"worker_isolate","paidUsageAcknowledged":true}`。安装计划会选入 MCP 服务，只在正式 MCP Worker 上绑定 `VERIFICATION_LOADER`；staging 不绑定加载器并关闭执行开关。此功能不依赖模型或 Mate Runtime，也不会给候选代码数据库、凭据或宿主网络权限。
+
+Cloudflare 当前要求已有 Workers Paid 计划，并按 Dynamic Workers 创建、请求及 CPU 使用量计费；安装器不升级订阅。每条用例创建新 Worker，以保证状态隔离，恢复执行也可能产生新用量。启用前应审阅 [Cloudflare Dynamic Workers 计费](https://developers.cloudflare.com/dynamic-workers/pricing/)。本地 Miniflare 仅运行固定的开发测试程序，不应作为任意不可信代码的生产沙箱。
+
+运行入口只接收已确认的预约 ID，重新验证当前 Auth 会话和核心用户状态。响应不确定时查询原预约或重试该预约；不要新建预约来绕过状态。结果只证明指定候选包通过对应的 HTTP/JSON 用例，不证明完整应用、仓库版本或部署已经通过验收。
+
 ## 升级
 
 保留原 `.workspace/<实例标识>` 和密码。获取目标版本源码、执行 `npm ci`，用同一实例配置生成升级计划：

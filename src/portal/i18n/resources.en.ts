@@ -1,6 +1,17 @@
 import type { TranslationResource } from "./resources";
 
 export const en: TranslationResource = {
+  "ontology.link.title": "Related business records",
+  "ontology.link.scope": "Open one relationship at a time. Each page checks up to five references using current permissions at both sources. Missing or inaccessible targets are omitted; this is not a complete graph or a transactional snapshot.",
+  "ontology.link.empty": "No related records are available to you on this page.",
+  "ontology.link.targetModel": "Target model",
+  "ontology.link.sameModel": "This model",
+  "ontology.link.otherModel": "Another published model",
+  "ontology.link.chooseModel": "Choose a target model",
+  "ontology.link.chooseType": "Choose an object type",
+  "ontology.link.targetVersion": "Target model version",
+  "ontology.link.targetError": "Cannot load target models. Check your access and the selected version.",
+  "ontology.link.pinHelp": "The relationship stays bound to this version. The target must have a source data binding; access is checked again when records are read.",
   "apps.mate.mcpCapacity.business_data": "Business data",
   "apps.mate.mcpCapacity.business_dataDescription": "Read business models and records using the invoking user’s current source permissions. Disabled until explicitly enabled in an Agent release.",
   "apps.mate.mcpCapacity.business_data.ontology_records": "Ontology models and records",
@@ -20,7 +31,7 @@ export const en: TranslationResource = {
   "ontology.data.versionError": "The source version has changed. Create a model revision, reload the datasets and review the binding before publishing.",
   "ontology.data.title": "Business records",
   "ontology.data.unbound": "This version has no source data binding. Create a revision to connect the App’s datasets.",
-  "ontology.data.scope": "Only currently authorized records and mapped fields are shown. Source version changes require a new binding. Relationship resolution and action execution are not connected yet.",
+  "ontology.data.scope": "Only currently authorized records and mapped fields are shown. Open record details to follow declared relationships. Source version changes require a new binding; business actions are not executable.",
   "ontology.data.accessError": "Source records are no longer accessible. Check your session, App permissions and whether the records still exist.",
   "ontology.data.readError": "Cannot read business records right now. Refresh to retry.",
   "ontology.data.observed": "Read at",

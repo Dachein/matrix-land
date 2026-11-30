@@ -1,3 +1,4 @@
+import {OntologyRelatedRecords} from './OntologyRelatedRecords';
 import {useEffect,useState} from 'react';
 import type {OntologyDetail,OntologyRecordPage,OntologyRecordDetail} from '../../../../src/shared/ontology';
 import {ontologyClient,OntologyError} from '../../../../src/portal/ontology/api';
@@ -36,6 +37,6 @@ function RecordPage({detail,typeKey}:{detail:OntologyDetail;typeKey:string}){
    {current.nextCursor&&<Button onClick={()=>setAfter(current.nextCursor!)}>{t('map.nextPage')}</Button>}
   </>}
   {recordBusy&&<p role="status">{t('map.loading')}</p>}{recordError&&<FeedbackNotice tone="error">{t(recordError)}</FeedbackNotice>}
-  {currentRecord&&<section className="ontology-contract"><h4>{t('ontology.data.details')}</h4><p>{t('ontology.data.observed')}: {new Date(currentRecord.observedAt).toLocaleString(locale)}</p><dl>{type.properties.map(p=><div key={p.key}><dt>{p.label}</dt><dd className="ontology-record-value">{format(currentRecord.record[p.key])}</dd></div>)}</dl><Button onClick={()=>setSelected(undefined)}>{t('ontology.data.close')}</Button></section>}
+  {currentRecord&&<section className="ontology-contract"><h4>{t('ontology.data.details')}</h4><p>{t('ontology.data.observed')}: {new Date(currentRecord.observedAt).toLocaleString(locale)}</p><dl>{type.properties.map(p=><div key={p.key}><dt>{p.label}</dt><dd className="ontology-record-value">{format(currentRecord.record[p.key])}</dd></div>)}</dl><OntologyRelatedRecords key={recordRequest} detail={detail} typeKey={typeKey} id={selected!} onFailure={e=>{setRecordError(errorKey(e));setRecord(undefined);setPage(undefined);}}/><Button onClick={()=>setSelected(undefined)}>{t('ontology.data.close')}</Button></section>}
  </div>;
 }

@@ -7,6 +7,7 @@ import {encodeOntologyCursor,decodeOntologyCursor} from './cursor.ts';
 import type {createOntologySourceClient} from './sourceApp.ts';
 import {assertDatasetMapping,assertSourceMapping,mapSourceRecord} from './mapping.ts';
 import {encodeRecordCursor,decodeRecordCursor} from './recordCursor.ts';
+import {readOntologyRelationship} from './relationships.ts';
 
 type Identity={id:string;role:string};
 type VersionRow={modelKey:string;version:number;definitionJson:string;changeNote:string;createdAt:string;digest:string;createdBy:string};
@@ -21,6 +22,19 @@ export function createOntologyApi(deps:{resolveCurrentUser(context:PagesContext)
  }
  async function readVersion(context:PagesContext,key:string,number:number){const row=await requireDb(context.env.DB).prepare(`SELECT ${versionProjection} FROM ontology_versions WHERE model_key=? AND version=?`).bind(key,number).first<VersionRow>();if(!row)throw new HttpError(404,'ontology_version_not_found');return version(row);}
  return{
+  async related(context:PagesContext,key:string){
+   const user=await identity(context);await readableModel(context,key);
+   const params=new URL(context.request.url).searchParams;
+   for(const name of params.keys())if(!['version','relation','id','after'].includes(name)||params.getAll(name).length!==1)throw new HttpError(400,'ontology_input_invalid');
+   const number=Number(params.get('version')),relationKey=params.get('relation'),id=params.get('id');
+   if(!Number.isSafeInteger(number)||number<1||!relationKey||!id?.trim()||id.length>256)throw new HttpError(400,'ontology_input_invalid');
+   const revision=await readVersion(context,key,number),relation=revision.definition.relations.find(r=>r.key===relationKey);
+   if(!relation)throw new HttpError(400,'ontology_relation_not_found');
+   let target=revision;
+   if(relation.targetModel){await readableModel(context,relation.targetModel.key);target=await readVersion(context,relation.targetModel.key,relation.targetModel.version);}
+   if(!deps.records)throw new HttpError(503,'ontology_source_unavailable');
+   return readOntologyRelationship({context,userId:user.id,revision,target,relationKey,id,after:params.get('after'),source:deps.records});
+  },
   async sourceCatalog(context:PagesContext){
    await identity(context);
    const url=new URL(context.request.url);for(const name of url.searchParams.keys())if(name!=='app'||url.searchParams.getAll(name).length!==1)throw new HttpError(400,'ontology_input_invalid');
@@ -83,6 +97,13 @@ export function createOntologyApi(deps:{resolveCurrentUser(context:PagesContext)
    const replay=await db.prepare('SELECT model_key AS modelKey,version,definition_json AS definitionJson,change_note AS changeNote FROM ontology_versions WHERE actor_user_id=? AND request_key=?').bind(user.id,requestKey).first<{modelKey:string;version:number;definitionJson:string;changeNote:string}>();
    if(replay){if(replay.modelKey!==key||replay.version!==base+1||replay.definitionJson!==json||replay.changeNote!==changeNote)throw new HttpError(409,'idempotency_key_conflict');return{revision:await readVersion(context,key,replay.version),replayed:true};}
    if((existing?.version??0)!==base)throw new HttpError(409,'ontology_version_conflict');
+   for(const relation of definition.relations){
+    if(!relation.targetModel)continue;
+    await readableModel(context,relation.targetModel.key);
+    const target=await readVersion(context,relation.targetModel.key,relation.targetModel.version);
+    if(!target.definition.types.some(t=>t.key===relation.toType))throw new HttpError(409,'ontology_relation_target_invalid');
+    if(!target.definition.sourceBinding)throw new HttpError(409,'ontology_source_unbound');
+   }
    if(definition.sourceBinding){if(!deps.records)throw new HttpError(503,'ontology_source_unavailable');assertSourceMapping(definition,await deps.records.catalog(context,definition.sourceAppRef));}
    await db.batch([
     db.prepare('INSERT INTO ontology_models(key,source_app_ref,current_version,label,updated_at) VALUES(?,?,0,?,?) ON CONFLICT(key) DO NOTHING').bind(key,definition.sourceAppRef,definition.label,now),

@@ -1,5 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { mockPortalApis } from "./fixtures/portalApi";
+import { objectRef, type MapDetail, type MapPage } from "../../src/shared/dataMap";
+import type { ImprovementDetail } from "../../src/portal/improvements/api";
 
 async function expectInsideViewport(locator: Locator) {
   await expect(locator).toBeVisible();
@@ -81,3 +83,92 @@ test("mobile navigation remains scrollable and closes cleanly on Escape and resi
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(rail).toHaveAttribute("inert", "");
 });
+
+for (const [locale, width] of [["en", 320], ["zh-CN", 1261]] as const) {
+  const longId = "a".repeat(180);
+  const longTitle = "W".repeat(100);
+  const observedAt = "2026-11-30T00:00:00.000Z";
+
+  test(`data map details fit the workspace in ${locale} at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.addInitScript(value => localStorage.setItem("workspace-ai:locale", value), locale);
+    await mockPortalApis(page);
+    const object = {
+      ref: objectRef({ kind: "app", id: longId }), kind: "app", title: longTitle,
+      status: "published", source: "apps", observedAt
+    } as const;
+    const neighbor = {
+      ...object, ref: objectRef({ kind: "app_version", id: longId, parentId: longId }),
+      kind: "app_version", title: locale === "en" ? "Published release " + longTitle : "已发布版本" + longTitle
+    } as const;
+    const earlier = {
+      ...neighbor, ref: objectRef({ kind: "app_version", id: "earlier", parentId: longId }),
+      title: locale === "en" ? "Earlier release" : "历史版本"
+    };
+    await page.route(/\/api\/data-map\?/, route => route.fulfill({
+      json: { schemaVersion: 1, objects: [object], nextCursor: null } satisfies MapPage
+    }));
+    await page.route(/\/api\/data-map\/object\?/, route => {
+      const selected = new URL(route.request().url()).searchParams.get("ref");
+      const json: MapDetail = selected === neighbor.ref
+        ? { schemaVersion: 1, object: neighbor, edges: [], neighbors: [], incomplete: false }
+        : {
+          schemaVersion: 1, object, neighbors: [neighbor, earlier], incomplete: false,
+          edges: [neighbor, earlier].map(item => ({ from: item.ref, to: object.ref, kind: "version_of" }))
+        };
+      return route.fulfill({ json });
+    });
+
+    await page.goto("/data-map");
+    const app = page.locator(".data-map-layout aside").getByRole("button", { name: new RegExp(longTitle) });
+    await app.click();
+    await expect(page.getByRole("heading", { name: longTitle, exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page.locator(".data-map-detail"));
+
+    const graph = page.locator(".data-map-graph");
+    const related = graph.getByRole("button", { name: new RegExp(neighbor.title) });
+    await expect(graph.getByRole("button")).toHaveCount(2);
+    const sharesRow = await graph.getByRole("button").evaluateAll(([first, second]) => first.getBoundingClientRect().top === second.getBoundingClientRect().top);
+    expect(sharesRow).toBe(width > 320);
+    await related.scrollIntoViewIfNeeded();
+    await expectInsideViewport(related);
+    const size = await related.boundingBox();
+    expect(size?.height).toBeGreaterThanOrEqual(44);
+    await related.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: neighbor.title, exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page.locator(".data-map-detail"));
+
+    await app.click();
+    await page.getByRole("button", { name: locale === "en" ? "Browse all versions" : "浏览全部版本", exact: true }).click();
+    await expect(page.locator(".data-map-layout aside code")).toHaveText(object.ref);
+    await expectNoHorizontalOverflow(page.locator(".data-map-layout aside"));
+  });
+
+  test(`feedback details fit the workspace in ${locale} at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.addInitScript(value => localStorage.setItem("workspace-ai:locale", value), locale);
+    await mockPortalApis(page);
+    const signal = {
+      id: "00000000-0000-4000-8000-000000000001", title: longTitle, description: longTitle,
+      subjectType: "app", subjectId: longId, status: "received", createdAt: observedAt,
+      mergedInto: null, intakeKind: "portal", intakeContext: "{}"
+    } as const;
+    await page.route(/\/api\/improvements(?:\?.*)?$/, route => route.fulfill({ json: { signals: [signal], nextCursor: null } }));
+    await page.route(`**/api/improvements/${signal.id}`, route => route.fulfill({
+      json: { signal, events: [], task: null, merge: null, sources: [], mergedReports: [] } satisfies ImprovementDetail
+    }));
+
+    await page.goto("/improvements");
+    await page.getByRole("button", { name: new RegExp(longTitle) }).click();
+    await expect(page.getByRole("heading", { name: longTitle, exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page.locator(".improvements-content"));
+  });
+}
+
+async function expectNoHorizontalOverflow(locator: Locator) {
+  await expect.poll(() => locator.evaluate(element => ({
+    panel: element.scrollWidth - element.clientWidth,
+    page: document.documentElement.scrollWidth - document.documentElement.clientWidth
+  }))).toEqual({ panel: 0, page: 0 });
+}

@@ -8,7 +8,7 @@
 .improvement-row span { font-size: 12px; color: var(--portal-muted); }
 .improvement-row[aria-pressed="true"] { border-bottom-color: var(--portal-focus-ring); background: var(--portal-paper-soft); }
 .improvement-row:focus-visible { outline: none; border-bottom-color: var(--portal-focus-ring); }
-.improvements-content { min-width: 0; padding-inline-start: 24px; border-inline-start: 1px solid var(--portal-line); }
+.improvements-content { min-width: 0; padding-inline-start: 24px; border-inline-start: 1px solid var(--portal-line); overflow-wrap: anywhere; }
 .improvements-content h2 { margin-top: 0; }
 .improvements-content article > section, .improvements-content article > form { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--portal-line); }
 .improvement-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }

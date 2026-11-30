@@ -51,10 +51,16 @@ function MapObjects({active,onOpenModel}:{active:boolean;onOpenModel(key:string,
      {detail.object.kind.startsWith('ontology_')&&<><p className="data-map-scope">{t('map.modelScope')}</p><Button onClick={()=>{const reference=parseObjectRef(detail.object.ref);onOpenModel(reference.kind==='ontology_model'?reference.id:reference.parentId!,reference.kind==='ontology_version'?Number(reference.id):undefined);}}>{t('map.openModel')}</Button></>}
      <h3>{t('map.relations')}</h3>
      {detail.edges.length>0?<>
-      <svg className="data-map-graph" viewBox={`0 0 720 ${Math.max(140,detail.neighbors.slice(0,6).length*90)}`} role="group" aria-label={t('map.graphDescription')}>
-       {detail.neighbors.slice(0,6).map((neighbor,index)=><g key={neighbor.ref} data-map-node="true" role="button" tabIndex={0} aria-label={neighbor.title} onClick={()=>setSelected(neighbor.ref)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setSelected(neighbor.ref);}}}><path d={`M 230 ${Math.max(140,detail.neighbors.slice(0,6).length*90)/2} C 330 ${Math.max(140,detail.neighbors.slice(0,6).length*90)/2}, 330 ${index*90+45}, 400 ${index*90+45}`}/><rect x="400" y={index*90+15} width="310" height="60"/><line className="data-map-node-focus" x1="400" x2="710" y1={index*90+75} y2={index*90+75}/><text x="414" y={index*90+40}>{neighbor.title.length>26?neighbor.title.slice(0,26)+'…':neighbor.title}</text><text className="data-map-graph-kind" x="414" y={index*90+60}>{t(`map.kind.${neighbor.kind}`)}</text></g>)}
-       <rect className="data-map-graph-root" x="0" y={Math.max(140,detail.neighbors.slice(0,6).length*90)/2-35} width="230" height="70"/><text x="14" y={Math.max(140,detail.neighbors.slice(0,6).length*90)/2}>{detail.object.title.length>20?detail.object.title.slice(0,20)+'…':detail.object.title}</text>
-      </svg>
+      <figure className="data-map-graph" aria-label={t('map.graphDescription')}>
+       <strong className="data-map-graph-root">{detail.object.title}</strong>
+       <ul className="data-map-graph-neighbors">
+        {detail.neighbors.slice(0,6).map(neighbor=><li key={neighbor.ref}>
+         <button type="button" className="data-map-row" onClick={()=>setSelected(neighbor.ref)}>
+          <strong>{neighbor.title}</strong><span>{t(`map.kind.${neighbor.kind}`)}</span>
+         </button>
+        </li>)}
+       </ul>
+      </figure>
       <p className="data-map-scope">{t('map.graphHelp')}</p>
       <ul className="data-map-list">{detail.edges.map((edge,index)=>{const other=detail.neighbors.find(n=>n.ref===(edge.from===detail.object.ref?edge.to:edge.from));return other?<li key={index}><button type="button" className="data-map-row" onClick={()=>setSelected(other.ref)}><span>{edge.from===detail.object.ref?t('map.outgoing'):t('map.incoming')} · {t(`map.relation.${edge.kind}`)}</span><strong>{other.title}</strong><code>{other.ref}</code></button></li>:null;})}</ul>
      </>:<p>{t('map.noRelations')}</p>}

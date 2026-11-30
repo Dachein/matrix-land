@@ -15,6 +15,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:quality
+      - run: npm exec -- playwright install --with-deps chromium
+      - run: npm run test:e2e -- tests/e2e/responsive-layout.spec.ts
       - run: npm --prefix packages/admin-litellm run typecheck
       - run: npm --prefix packages/identity-entra run typecheck
       - run: npm run quality:design-system

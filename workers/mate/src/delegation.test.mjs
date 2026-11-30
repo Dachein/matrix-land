@@ -11,6 +11,7 @@ import {createConversationTools} from './conversationAgent.ts';
 import {defaultTaskExecutionLimits} from '../../../src/shared/taskExecution.ts';
 import {taskModelStream} from './taskAgentTestModel.mjs';
 import {validateMateDefinition} from '../../apps/src/mates/validation.ts';
+import {readTaskCollaboration} from './collaborationView.ts';
 
 const principal={callerKind:'user',userId:'user-1',orgId:'org-1',scopes:['mate:invoke']};
 function definition(id){
@@ -168,4 +169,23 @@ test('expired coordinator cannot create work and revoked access cannot disclose 
    return taskModelStream({text:'Do not disclose after access is revoked'});
  }};
  await rejects(delegateTask(f.env,f.source,principal,f.parent.id,input),'mate_caller_kind_denied');
+});
+
+test('collaboration follows authoritative lineage from either end and rechecks every Agent',async()=>{
+ const f=await fixture();const child=await delegateTask(f.env,f.source,principal,f.parent.id,input);
+ const view=await readTaskCollaboration(f.env,principal,'live','coordinator',f.parent.id);
+ assert.equal(view.coordinator.taskId,f.parent.id);assert.equal(view.workers[0].taskId,child.task.id);
+ assert.equal(view.workers[0].summary,'Worker evidence: verified.');
+ assert.equal('context' in view.workers[0],false);assert.equal('instruction' in view.workers[0],false);
+ const reverse=await readTaskCollaboration(f.env,principal,'live','worker',child.task.id);
+ assert.deepEqual(reverse.coordinator,view.coordinator);
+ await assert.rejects(readTaskCollaboration(f.env,{...principal,userId:'other'},'live','coordinator',f.parent.id));
+ f.worker.release.manifest.invocationPolicy.visibility='private';
+ const denied=await readTaskCollaboration(f.env,principal,'live','coordinator',f.parent.id);
+ assert.deepEqual(denied.workers,[]);assert.equal(denied.unavailable,true);
+ assert.equal(JSON.stringify(denied).includes('Worker evidence'),false);
+ f.worker.release.manifest.invocationPolicy.visibility='organization';
+ f.source.release.manifest.invocationPolicy.visibility='private';
+ const hiddenParent=await readTaskCollaboration(f.env,principal,'live','worker',child.task.id);
+ assert.equal(hiddenParent.coordinator,null);assert.equal(hiddenParent.workers.length,1);assert.equal(hiddenParent.unavailable,true);
 });

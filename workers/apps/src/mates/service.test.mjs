@@ -118,6 +118,35 @@ function request(path, { body, email, method = "GET", scopes = "apps:mates:read,
 const context = { waitUntil() {} };
 
 describe("Mate control plane", () => {
+  it('lists only authorized published delegation targets with opaque pagination and preserves creation pins',async()=>{
+    const {handleAppsWorkerRequest}=await workerModule();const bindings=env();
+    bindings.APPS_JWT_SECRET='test-delegation-cursor-key-at-least-32-characters';
+    const send=(path,options)=>handleAppsWorkerRequest(request(path,options),bindings,context);
+    async function published(id,{owner='other-owner',visibility='private',targetIds=[],taskModeEnabled=true}={}){
+      const created=await send('/mates',{method:'POST',userId:owner,body:{displayName:id,jobRole:'Review evidence',workEmail:`${id}@mate.example.invalid`,visibility,targetIds,taskModeEnabled,mateCallEnabled:taskModeEnabled,emailEnabled:false}});
+      assert.equal(created.status,201,await created.clone().text());
+      const deployed=await send(`/mates/${id}/deploy`,{method:'POST',userId:owner});assert.equal(deployed.status,201,await deployed.clone().text());
+      const release=(await deployed.json()).release;
+      const activated=await send(`/mates/${id}/releases/${release.id}/publish`,{method:'POST',userId:owner});assert.equal(activated.status,200,await activated.clone().text());
+      return release;
+    }
+    for(let i=0;i<20;i++)await published(`hidden-${String(i).padStart(2,'0')}`);
+    const release=await published('visible',{visibility:'targets',targetIds:['user:owner-1']});
+    await published('visible-user-only',{visibility:'organization',taskModeEnabled:false});
+    const first=await send('/mates/delegation-targets');assert.equal(first.status,200,await first.clone().text());
+    assert.equal(first.headers.get('Cache-Control'),'private, no-store');const page=await first.json();
+    assert.deepEqual(page.targets,[]);assert.ok(page.nextCursor);assert.equal(page.nextCursor.includes('hidden'),false);
+    const second=await send('/mates/delegation-targets?after='+page.nextCursor);const targets=await second.json();
+    assert.deepEqual(targets.targets.map(target=>target.mateId),['visible']);assert.equal(targets.nextCursor,null);
+    assert.deepEqual(Object.keys(targets.targets[0]).sort(),['displayName','jobRole','mateId','releaseId','version']);
+    assert.equal((await send('/mates/delegation-targets?after='+page.nextCursor,{userId:'other-owner'})).status,400);
+    assert.equal((await send('/mates/delegation-targets',{scopes:'apps:apps:read'})).status,403);
+    const policy={targets:[{mateId:'visible',releaseId:release.id}],maxChildren:2};
+    const coordinator=await send('/mates',{method:'POST',body:{displayName:'Coordinator',jobRole:'Coordinate',workEmail:'coordinator@mate.example.invalid',delegation:policy}});
+    assert.equal(coordinator.status,201,await coordinator.clone().text());assert.deepEqual((await coordinator.json()).mate.draftManifest.taskPolicy.delegation,policy);
+    const invalid=await send('/mates',{method:'POST',body:{displayName:'Bad',jobRole:'Bad',workEmail:'bad@mate.example.invalid',delegation:{...policy,maxChildren:99}}});
+    assert.equal(invalid.status,422);
+  });
   it("lets only the owner publish a self-definition update through the Runtime service", async () => {
     const { handleAppsWorkerRequest } = await workerModule();
     const bindings = env();

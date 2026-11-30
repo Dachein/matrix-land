@@ -31,6 +31,8 @@ import { AppsCreateSelectPanel } from "../components/AppsCreateFormSections";
 import { MateAvatarChoices, defaultMateAvatarUrl } from "../components/MateAvatarChoices";
 import type { MateCreateInput } from "../types";
 import { MatePlugins } from '../components/MatePlugins';
+import {MateDelegationSettings} from '../components/MateDelegationSettings';
+import {mateDelegationPolicySchema} from '../../../shared/mateDelegation';
 import { isCurrentAppsOwner } from '../productDetailModels';
 import { appsAccessTargetTree, nextMateIdentityName } from "../utils";
 
@@ -193,6 +195,7 @@ export function MateBuilderModal({
 
   async function saveAndPreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(input.delegation&&!mateDelegationPolicySchema.safeParse(input.delegation).success){setValidationError(t('apps.mate.delegation.invalid'));return;}
     if (input.visibility === "targets" && directoryState !== "ready") {
       setValidationError(t("apps.config.directoryError"));
       return;
@@ -650,6 +653,8 @@ export function MateBuilderModal({
             <TextInput placeholder="Asia/Shanghai" value={input.defaultTimezone} onChange={(event) => setInput((current) => ({ ...current, defaultTimezone: event.target.value }))} />
           </FormField>
 
+          <MateDelegationSettings catalog={catalog} mateId={mate?.id} value={input.delegation} disabled={busy||submitting} onChange={delegation=>setInput(current=>({...current,delegation}))} />
+
           <AppsCreateSelectPanel
             control={(
               <WorkspaceListbox<MateVisibility>
@@ -916,6 +921,7 @@ function mateInput(mate?: Mate): MateCreateInput {
       "ocr", "document_read", "artifact_create"
     ]),
     defaultTimezone: manifest.taskPolicy.defaultTimezone,
+    delegation: manifest.taskPolicy.delegation ? structuredClone(manifest.taskPolicy.delegation) : undefined,
     description: mate.description,
     displayName: mate.displayName,
     emailEnabled: channels.inbox?.email?.enabled !== false,
@@ -1031,6 +1037,8 @@ async function nextDefinition(mate: Mate, source: WorkspaceAgentRuntimeManifest,
     manifest.memoryPolicy.conversationHistory.compaction.enabled = true;
   }
   delete manifest.taskPolicy.defaultExecutor;
+  if(input.delegation)manifest.taskPolicy.delegation=structuredClone(input.delegation);
+  else delete manifest.taskPolicy.delegation;
   manifest.taskPolicy.defaultTimezone = input.defaultTimezone;
   manifest.taskPolicy.scheduledJobs = legacyScheduleEnabled ? manifest.taskPolicy.scheduledJobs : [];
   manifest.invocationPolicy.allowedCallerKinds = [

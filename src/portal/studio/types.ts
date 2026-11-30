@@ -51,6 +51,7 @@ export type ApiMateReleasePayload = {
 };
 
 export type MateCreateInput = {
+  delegation?: import('../../shared/mateDelegation').MateDelegationPolicy;
   mcpCapacity: MateMcpCapacity;
   allAppMcp: boolean;
   allFolderEdit: boolean;

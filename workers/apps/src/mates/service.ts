@@ -82,6 +82,7 @@ type MateReleaseRow = MateReleaseStorageRow & {
 };
 
 export type CreateMateInput = {
+  delegation?: unknown;
   creationProfile?: unknown;
   mcpCapacity?: unknown;
   allAppMcp?: unknown;
@@ -287,6 +288,7 @@ export async function createMate(input: CreateMateInput, env: Env, principal: Pr
   }
   const now = new Date().toISOString();
   const { documents, manifest } = await initialDefinition({
+    delegation: input.delegation,
     mcpCapacity: input.mcpCapacity,
     allAppMcp: input.allAppMcp,
     allFolderEdit: input.allFolderEdit,
@@ -906,7 +908,7 @@ export async function readMateRelease(env: Env, principal: Principal, mateId: st
   return releaseFromRow(env, await requireRelease(env.APPS_DB, mateId, releaseId));
 }
 
-export async function readActiveMateRuntimeRelease(env: Env, mateId: string, principal?: Principal) {
+export async function readActiveMateRuntimeRelease(env: Env, mateId: string, principal?: Principal, options: {includeSkills?:boolean} = {}) {
   const mate = await env.APPS_DB.prepare(`
     SELECT id, org_id, owner_user_id, display_name, job_role, description, work_email,
            status, visibility, active_release_id, created_at, updated_at
@@ -934,7 +936,7 @@ export async function readActiveMateRuntimeRelease(env: Env, mateId: string, pri
       updatedAt: mate.updated_at
     },
     release: runtimeRelease,
-    skills: await runtimeSkillInstructions(env, mate.org_id, runtimeRelease, principal)
+    skills: options.includeSkills===false ? [] : await runtimeSkillInstructions(env, mate.org_id, runtimeRelease, principal)
   };
 }
 
@@ -1076,6 +1078,7 @@ export async function readOwnerTestRuntimeRelease(
 }
 
 async function initialDefinition(input: {
+  delegation?: unknown;
   mcpCapacity?: unknown;
   allAppMcp?: unknown;
   allFolderEdit?: unknown;
@@ -1226,6 +1229,7 @@ async function initialDefinition(input: {
       ]
     },
     taskPolicy: {
+      ...(input.delegation!==undefined ? {delegation:input.delegation as WorkspaceAgentRuntimeManifest['taskPolicy']['delegation']} : {}),
       requireUserOwnership: true,
       conclusionRequired: true,
       defaultTimezone: normalizeTimezone(input.defaultTimezone),

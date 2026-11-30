@@ -25,6 +25,7 @@ async function fixture(t) {
     if(failure?.action===action&&failure.before){failure=undefined;throw new HttpError(502,'injected_before_response');}
     let result;
     if(action==='inspect')return {mate:{id:reference.mateId,displayName:'Research Agent'},release:{id:releaseId},surface:{channels:['mate_call']},taskExecution:{schemaVersion:'workspace.task-execution/v1',admissionReady:true}};
+    if(action==='collaboration')return {requested:{...reference},coordinator:{mateId:reference.mateId,taskId:reference.taskId,releaseId,displayName:'Coordinator',status:'running',secret:'filtered'},workers:[],unavailable:false};
     if(action==='create') {
       if(sealed.has(input.key))throw new HttpError(410,'task_admission_cancelled');
       if(!tasks.has(input.key)) {
@@ -49,6 +50,20 @@ async function fixture(t) {
   const input={baseAttempt:0,mateId:'mate-one',releaseId:'release-one',limits:defaultTaskExecutionLimits,locale:'en',confirmed:true};
   return {db,sql,base,api,ctx,signal,input,tasks,calls,sealed,fail:value=>{failure=value;},revoke:()=>{revoked=true;},release:value=>{releaseId=value;},submit:(change={},options)=>api.submit(ctx({...input,...change},options),signal.id)};
 }
+
+test('collaboration is bound to the owned improvement execution and clears unauthorized results',async t=>{
+ const f=await fixture(t),created=await f.submit();
+ const view=await f.api.collaboration(f.ctx(),f.signal.id,created.execution.id);
+ assert.equal(view.requested.taskId,created.task.id);assert.equal('secret' in view.coordinator,false);
+ const count=f.calls.length;
+ await assert.rejects(f.api.collaboration(f.ctx(undefined,{user:'bob'}),f.signal.id,created.execution.id),error=>error.status===404);
+ assert.equal(f.calls.length,count);
+ const path=`improvements/${f.signal.id}/executions/${created.execution.id}/collaboration`;
+ const response=await dispatchImprovementRoutes(f.ctx(),{improvementExecutionsApi:f.api},path);
+ assert.equal(response.status,200);assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+ assert.equal(await dispatchImprovementRoutes(f.ctx({}, {method:'POST'}),{improvementExecutionsApi:f.api},path),undefined);
+ f.revoke();await assert.rejects(f.api.collaboration(f.ctx(),f.signal.id,created.execution.id),error=>error.status===404);
+});
 
 test('confirmed execution preserves its immutable objective, limits and current Runtime result',async t=>{
   const f=await fixture(t),result=await f.submit();assert.equal(result.execution.attempt,1);assert.equal(result.task.status,'queued');

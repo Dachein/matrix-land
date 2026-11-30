@@ -76,7 +76,7 @@ const TOOL_DESCRIPTIONS_ZH: Readonly<Record<string, string>> = {
   publication_mcp_accessible_list: "列出当前可访问且发布了代理工具的 Publication 连接器。",
   publication_mcp_tools_list: "渐进列出指定 Publication 连接器提供的工具。",
   publication_mcp_tool_call: "通过 Workspace 代理调用指定 Publication 连接器工具。",
-  mate_call: "以当前 Workspace 用户身份创建、跟进或列出指定 Mate 的 Task。",
+  mate_call: "以当前 Workspace 用户身份创建、跟进或列出 Mate 工作线程，也可取消尚未开始的任务。创建重试可携带幂等键，返回原任务；已开始的执行不会被取消或撤销。",
   mate_builder_read: "查看本人管理的 Mate、Soul、Handbook、Draft 与不可变 Release。",
   mate_builder_write: "创建或维护 Mate 定义，部署预览，并经确认发布指定 Release 或激活历史 Release。",
   apps_inventory: "按全部、App 或 Skill 查看当前可管理的 APPS 资产；全部清单也包含 Mate。",

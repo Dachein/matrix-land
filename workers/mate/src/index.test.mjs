@@ -9,7 +9,8 @@ import { mateChatInstanceName } from "./chatAddress.ts";
 import { handleMateRuntimeRequest } from "./index.ts";
 import { createConversationTools } from "./conversationAgent.ts";
 import { MateTaskRunner } from "./taskRunner.ts";
-import { startTask } from "./storage.ts";
+import { cancelQueuedTask, concludeTask, startTask } from "./storage.ts";
+import { callPublicMcpTool } from "../../mcp/src/tools.ts";
 
 function taskRunnerNamespace(bindings) {
   const runners = new Map();
@@ -28,7 +29,13 @@ function taskRunnerNamespace(bindings) {
           async setAlarm(time) { alarm = time; },
           async deleteAlarm() { alarm = null; }
         };
-        runners.set(name, { storage, runner: new MateTaskRunner({ storage, blockConcurrencyWhile: (fn) => fn() }, bindings) });
+        let tail = Promise.resolve();
+        const ctx = { storage, blockConcurrencyWhile(fn) {
+          const pending = tail.then(fn);
+          tail = pending.catch(() => {});
+          return pending;
+        } };
+        runners.set(name, { storage, ctx, runner: new MateTaskRunner(ctx, bindings) });
       }
       return runners.get(name).runner;
     },
@@ -44,7 +51,14 @@ function taskRunnerNamespace(bindings) {
 class D1Adapter {
   constructor(database) { this.database = database; }
   prepare(sql) { return new Statement(this.database.prepare(sql)); }
-  async batch(statements) { const output = []; for (const statement of statements) output.push(await statement.run()); return output; }
+  async batch(statements) {
+    this.database.exec("BEGIN");
+    try {
+      const output = statements.map(statement => statement.run());
+      this.database.exec("COMMIT");
+      return output;
+    } catch (error) { this.database.exec("ROLLBACK"); throw error; }
+  }
 }
 
 class Statement {
@@ -52,10 +66,33 @@ class Statement {
   bind(...params) { return new Statement(this.statement, params); }
   async all() { return { results: this.statement.all(...this.params) }; }
   async first() { return this.statement.get(...this.params) ?? null; }
-  async run() {
+  run() {
     const result = this.statement.run(...this.params);
     return { meta: { changes: Number(result.changes ?? 0) }, success: true };
   }
+}
+
+// Return a real stale row after another request commits. Unlike racing timers,
+// this deterministically exercises the read/write gap against SQLite.
+function afterTaskRead(db, effect, targetRead = 1) {
+  let injected = false;
+  let reads = 0;
+  function wrap(statement, sql) {
+    return {
+      bind: (...params) => wrap(statement.bind(...params), sql),
+      all: () => statement.all(),
+      run: () => statement.run(),
+      async first() {
+        const result = await statement.first();
+        if (!injected && /SELECT \* FROM mate_tasks/.test(sql) && ++reads === targetRead) {
+          injected = true;
+          await effect();
+        }
+        return result;
+      }
+    };
+  }
+  return { prepare: sql => wrap(db.prepare(sql), sql), batch: db.batch.bind(db) };
 }
 
 function fakeChatAgentNamespace() {
@@ -315,7 +352,7 @@ function env({ definition = runtimeDefinition() } = {}) {
   };
 }
 
-function request(path, { body, departmentId, departmentPath, method = "GET", scopes, userId = "user-a" } = {}) {
+function request(path, { body, departmentId, departmentPath, method = "GET", scopes, userId = "user-a", idempotencyKey } = {}) {
   return new Request(`http://localhost${path}`, {
     method,
     headers: {
@@ -323,6 +360,7 @@ function request(path, { body, departmentId, departmentPath, method = "GET", sco
       "x-workspace-org-id": "org-1",
       "x-workspace-scopes": scopes ?? "mate:invoke,mate:preferences,mate:owner_test",
       "x-workspace-user-id": userId,
+      ...(idempotencyKey !== undefined ? { "Idempotency-Key": idempotencyKey } : {}),
       ...(departmentId ? { "x-workspace-department-id": departmentId } : {}),
       ...(departmentPath ? { "x-workspace-department-path": departmentPath.join(",") } : {})
     },
@@ -1242,6 +1280,287 @@ describe("shared Mate Runtime", () => {
       `/v1/mates/knowledge-mate/tasks/${task.id}/runs`
     ), bindings);
     assert.deepEqual((await runs.json()).runs, []);
+  });
+
+  it("recovers a lost MCP response through signed Runtime admission and never reruns the completed task", async () => {
+    const bindings = env();
+    bindings.DEV_AUTH_BYPASS = undefined;
+    bindings.MATE_RUNTIME_JWT_SECRET = "runtime-admission-test-secret-at-least-32-chars";
+    const namespace = taskRunnerNamespace(bindings);
+    bindings.MATE_TASK_RUNNER = namespace;
+    let dropResponse = true;
+    const calls = [];
+    const mcpEnv = { ...testInstallation, MATE_RUNTIME_JWT_SECRET: bindings.MATE_RUNTIME_JWT_SECRET,
+      MATE_RUNTIME: { async fetch(req) {
+        calls.push(new URL(req.url).pathname);
+        const response = await handleMateRuntimeRequest(req, bindings);
+        if (new URL(req.url).pathname.endsWith("/run") && dropResponse) {
+          dropResponse = false;
+          assert.equal(response.status, 202);
+          throw new Error("injected lost admission response");
+        }
+        return response;
+      } }
+    };
+    const principal = { sub: "user-a", orgId: "org-1", scopes: ["workspace:apps:read"] };
+    const args = { action: "start", mateId: "knowledge-mate", instruction: "Read policy", idempotencyKey: "mcp-policy-request-1", waitForConclusion: false };
+    await assert.rejects(callPublicMcpTool("mate_call", args, mcpEnv, principal), /injected lost admission response/);
+    const retry = await callPublicMcpTool("mate_call", args, mcpEnv, principal);
+    assert.equal(retry.task.status, "queued");
+    assert.equal(namespace.runners.size, 1);
+    assert.equal((await bindings.RUNTIME_DB.prepare("SELECT count(*) AS n FROM mate_tasks").first()).n, 1);
+    await namespace.fire();
+    const modelCalls = bindings.modelCalls.length;
+    assert.ok(modelCalls > 0);
+    const runsBefore = calls.filter(path => path.endsWith("/run")).length;
+    const completed = await callPublicMcpTool("mate_call", args, mcpEnv, principal);
+    assert.equal(completed.task.id, retry.task.id);
+    assert.equal(completed.task.status, "completed");
+    assert.equal(calls.filter(path => path.endsWith("/run")).length, runsBefore);
+    assert.equal(bindings.modelCalls.length, modelCalls);
+    await assert.rejects(callPublicMcpTool("mate_call", { ...args, instruction: "Changed request" }, mcpEnv, principal),
+      { status: 409, code: "task_idempotency_conflict" });
+    await assert.rejects(callPublicMcpTool("mate_call", { ...args, idempotencyKey: "bad key" }, mcpEnv, principal),
+      { status: 400, code: "invalid_mcp_tool_arguments" });
+    // A separate queued task can be cancelled via the same signed MCP path.
+    const queued = await callPublicMcpTool("mate_call", { ...args, idempotencyKey: "mcp-policy-request-2" }, mcpEnv, principal);
+    const cancel = { action: "cancel", mateId: "knowledge-mate", taskId: queued.taskId };
+    await assert.rejects(callPublicMcpTool("mate_call", cancel, mcpEnv, { ...principal, sub: "user-b" }), { status: 404 });
+    await assert.rejects(callPublicMcpTool("mate_call", cancel, mcpEnv, { ...principal, scopes: [] }), { status: 403 });
+    assert.equal((await callPublicMcpTool("mate_call", cancel, mcpEnv, principal)).task.status, "cancelled");
+    await namespace.fire();
+    assert.equal(bindings.modelCalls.length, modelCalls);
+    assert.equal((await callPublicMcpTool("mate_call", { ...args, idempotencyKey: "mcp-policy-request-2" }, mcpEnv, principal)).task.status, "cancelled");
+  });
+
+  it("admits simultaneous keyed requests as one task, session and work thread", async () => {
+    const bindings = env();
+    const namespace = taskRunnerNamespace(bindings);
+    bindings.MATE_TASK_RUNNER = namespace;
+    const body = { channel: "mate_call", instruction: "Read policy", context: { subject: "Policy review" } };
+    const send = (input = body, userId = "user-a", path = "/v1/mates/knowledge-mate/tasks") => handleMateRuntimeRequest(request(path, {
+      method: "POST", body: input, idempotencyKey: "request-policy-0001", userId
+    }), bindings);
+    const responses = await Promise.all(Array.from({ length: 5 }, () => send()));
+    const tasks = [];
+    for (const response of responses) {
+      assert.equal(response.status, 202);
+      tasks.push((await response.json()).task);
+    }
+    assert.equal(new Set(tasks.map(task => task.id)).size, 1);
+    for (const table of ["mate_tasks", "mate_sessions", "mate_work_threads", "mate_task_events"]) {
+      assert.equal((await bindings.RUNTIME_DB.prepare(`SELECT count(*) AS n FROM ${table}`).first()).n, 1, table);
+    }
+    assert.equal(bindings.modelCalls.length, 0);
+    assert.equal(namespace.runners.size, 1);
+    const stored = [...namespace.runners.values()][0];
+    assert.equal(await stored.storage.getAlarm(), null, "admission alone must not execute work");
+    // Canonical JSON makes property ordering irrelevant. A fresh instance and
+    // a lost response still recover the D1 task instead of creating another.
+    stored.runner = new MateTaskRunner(stored.ctx, bindings);
+    const replay = await send({ context: { subject: "Policy review" }, instruction: "Read policy", channel: "mate_call" });
+    assert.equal((await replay.json()).task.id, tasks[0].id);
+    assert.equal((await send({ ...body, instruction: "Different task" })).status, 409);
+    const other = await send(body, "user-b");
+    assert.equal(other.status, 202);
+    assert.notEqual((await other.json()).task.id, tasks[0].id);
+    // The independent D1 receipt also rejects conflicts if the DO digest was
+    // lost. Restore the same reservation after proving this recovery path.
+    await stored.storage.delete("admissionDigest");
+    const conflict = await send({ ...body, instruction: "Different task" });
+    assert.equal(conflict.status, 409);
+    assert.equal((await conflict.json()).error, "task_idempotency_conflict");
+    await stored.storage.delete("admissionDigest");
+    assert.equal((await send()).status, 202);
+  });
+
+  it("recovers a keyed completed task without re-running it or changing its pinned Release", async () => {
+    const bindings = env();
+    bindings.MATE_TASK_RUNNER = taskRunnerNamespace(bindings);
+    const send = () => handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "web", instruction: "Read policy" }, idempotencyKey: "request-policy-0002"
+    }), bindings);
+    const task = (await (await send()).json()).task;
+    const path = `/v1/mates/knowledge-mate/tasks/${task.id}`;
+    assert.equal((await handleMateRuntimeRequest(request(`${path}/run`, { method: "POST", body: { background: true } }), bindings)).status, 202);
+    await bindings.MATE_TASK_RUNNER.fire();
+    const calls = bindings.modelCalls.length;
+    assert.ok(calls > 0);
+    bindings.definition.release.id = "knowledge-mate-r2";
+    bindings.definition.release.manifest.release.releaseId = "knowledge-mate-r2";
+    const replay = (await (await send()).json()).task;
+    assert.equal(replay.status, "completed");
+    assert.equal(replay.id, task.id);
+    assert.equal(replay.releaseId, "knowledge-mate-r1");
+    assert.equal(bindings.modelCalls.length, calls);
+    assert.equal((await bindings.RUNTIME_DB.prepare("SELECT count(*) AS n FROM mate_conversations").first()).n, 1);
+    const forbidden = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "web", instruction: "Read policy" }, idempotencyKey: "request-policy-0002", scopes: "mate:preferences"
+    }), bindings);
+    assert.equal(forbidden.status, 403);
+  });
+
+  it("does not recreate a deleted task when its committed idempotency key is retried", async () => {
+    const bindings = env();
+    const namespace = taskRunnerNamespace(bindings);
+    bindings.MATE_TASK_RUNNER = namespace;
+    const send = () => handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "web", instruction: "Read policy" }, idempotencyKey: "request-deleted-0001"
+    }), bindings);
+    const task = (await (await send()).json()).task;
+    await bindings.RUNTIME_DB.prepare("DELETE FROM mate_tasks WHERE id=?").bind(task.id).run();
+    const stored = [...namespace.runners.values()][0];
+    stored.runner = new MateTaskRunner(stored.ctx, bindings);
+    const retry = await send();
+    assert.equal(retry.status, 410);
+    assert.equal((await retry.json()).error, "task_admission_gone");
+    assert.equal((await bindings.RUNTIME_DB.prepare("SELECT count(*) AS n FROM mate_tasks").first()).n, 0);
+    assert.equal(bindings.modelCalls.length, 0);
+  });
+
+  it("rejects invalid keys or missing durable admission without creating work", async () => {
+    const bindings = env();
+    for (const key of ["", "short", "bad key 123", "a".repeat(129)]) {
+      const response = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+        method: "POST", body: { channel: "web", instruction: "Read policy" }, idempotencyKey: key
+      }), bindings);
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error, "task_idempotency_key_invalid");
+    }
+    const missing = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "web", instruction: "Read policy" }, idempotencyKey: "request-policy-0003"
+    }), bindings);
+    assert.equal(missing.status, 503);
+    assert.equal((await bindings.RUNTIME_DB.prepare("SELECT count(*) AS n FROM mate_tasks").first()).n, 0);
+  });
+
+  it("does not start a task cancelled after its queued row was read", async () => {
+    const bindings = env();
+    const created = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "mate_call", instruction: "Read policy" }
+    }), bindings);
+    assert.equal(created.status, 202);
+    const task = (await created.json()).task;
+    const db = bindings.RUNTIME_DB;
+    const raced = afterTaskRead(db, () => concludeTask(db, task.mateId, "user-a", "live", task.id,
+      { outcome: "cancelled", summary: "Cancelled before execution." }));
+    await assert.rejects(startTask(raced, task.mateId, { userId: "user-a" }, "live", task.id, task.releaseId),
+      error => error.code === "task_not_queued");
+    assert.equal((await db.prepare("SELECT count(*) AS n FROM mate_task_runs").first()).n, 0);
+    assert.equal((await db.prepare("SELECT active_task_id FROM mate_work_threads WHERE id=?").bind(task.threadId).first()).active_task_id, null);
+    assert.deepEqual((await db.prepare("SELECT type FROM mate_task_events ORDER BY sequence").all()).results.map(r => r.type),
+      ["mate.task.created", "mate.task.concluded"]);
+  });
+
+  it("preserves a winning conclusion when a stale request finishes later", async () => {
+    const bindings = env();
+    const created = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "web", instruction: "Read policy" }
+    }), bindings);
+    const task = (await created.json()).task;
+    const db = bindings.RUNTIME_DB;
+    await startTask(db, task.mateId, { userId: "user-a" }, "live", task.id, task.releaseId);
+    const raced = afterTaskRead(db, () => concludeTask(db, task.mateId, "user-a", "live", task.id,
+      { outcome: "completed", summary: "Verified result" }));
+    await assert.rejects(concludeTask(raced, task.mateId, "user-a", "live", task.id,
+      { outcome: "failed", summary: "Stale watchdog" }), error => error.code === "task_state_changed");
+    const stored = await db.prepare("SELECT status,conclusion_json FROM mate_tasks WHERE id=?").bind(task.id).first();
+    assert.equal(stored.status, "completed");
+    assert.equal(JSON.parse(stored.conclusion_json).summary, "Verified result");
+    assert.equal((await db.prepare("SELECT status FROM mate_task_runs").first()).status, "completed");
+    assert.equal((await db.prepare("SELECT count(*) AS n FROM mate_task_events WHERE type='mate.task.concluded'").first()).n, 1);
+  });
+
+  it("cancels queued background work idempotently without calling a model, and isolates users", async () => {
+    const bindings = env();
+    const namespace = taskRunnerNamespace(bindings);
+    bindings.MATE_TASK_RUNNER = namespace;
+    const created = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "mate_call", instruction: "Read policy" }
+    }), bindings);
+    const task = (await created.json()).task;
+    const path = `/v1/mates/knowledge-mate/tasks/${task.id}`;
+    assert.equal((await handleMateRuntimeRequest(request(`${path}/run`, { method: "POST", body: { background: true } }), bindings)).status, 202);
+    assert.equal((await handleMateRuntimeRequest(request(`${path}/cancel`, { method: "POST", userId: "user-b" }), bindings)).status, 404);
+    assert.equal((await handleMateRuntimeRequest(request(`${path}/cancel`, { method: "POST", scopes: "mate:preferences" }), bindings)).status, 403);
+    assert.equal((await handleMateRuntimeRequest(request(`${path}/cancel`, { method: "POST", body: { userId: "user-b" } }), bindings)).status, 400);
+    const responses = await Promise.all([0, 1].map(() => handleMateRuntimeRequest(request(`${path}/cancel`, { method: "POST" }), bindings)));
+    for (const response of responses) {
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).task.status, "cancelled");
+    }
+    await namespace.fire();
+    assert.equal(bindings.modelCalls.length, 0);
+    const { storage } = [...namespace.runners.values()][0];
+    assert.equal(await storage.getAlarm(), null);
+    assert.equal(await storage.get("task"), undefined);
+    assert.equal((await bindings.RUNTIME_DB.prepare("SELECT count(*) AS n FROM mate_task_runs").first()).n, 0);
+    assert.equal((await bindings.RUNTIME_DB.prepare("SELECT count(*) AS n FROM mate_task_events WHERE type='mate.task.concluded'").first()).n, 1);
+    assert.equal((await bindings.RUNTIME_DB.prepare("SELECT status FROM mate_sessions").first()).status, "closed");
+  });
+
+  it("never cancels a task that won the start race or a task already concluded", async () => {
+    const bindings = env();
+    const created = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "web", instruction: "Read policy" }
+    }), bindings);
+    const task = (await created.json()).task;
+    const db = bindings.RUNTIME_DB;
+    const raced = afterTaskRead(db, () => startTask(db, task.mateId, { userId: "user-a" }, "live", task.id, task.releaseId));
+    await assert.rejects(cancelQueuedTask(raced, task.mateId, { userId: "user-a" }, "live", task.id),
+      error => error.code === "task_not_queued");
+    assert.equal((await db.prepare("SELECT status FROM mate_tasks").first()).status, "running");
+    assert.equal((await db.prepare("SELECT status FROM mate_sessions").first()).status, "open");
+    const path = `/v1/mates/knowledge-mate/tasks/${task.id}/cancel`;
+    assert.equal((await handleMateRuntimeRequest(request(path, { method: "POST" }), bindings)).status, 409);
+    await concludeTask(db, task.mateId, "user-a", "live", task.id, { outcome: "completed", summary: "Done" });
+    assert.equal((await handleMateRuntimeRequest(request(path, { method: "POST" }), bindings)).status, 409);
+    assert.equal((await db.prepare("SELECT status FROM mate_task_runs").first()).status, "completed");
+  });
+
+  it("rejects a cancellation whose final state read races a winning start", async () => {
+    const bindings = env();
+    const created = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "mate_call", instruction: "Read policy" }
+    }), bindings);
+    const task = (await created.json()).task;
+    const db = bindings.RUNTIME_DB;
+    const raced = afterTaskRead(db, () => startTask(db, task.mateId, { userId: "user-a" }, "live", task.id, task.releaseId), 2);
+    await assert.rejects(cancelQueuedTask(raced, task.mateId, { userId: "user-a" }, "live", task.id),
+      error => error.code === "task_state_changed");
+    assert.equal((await db.prepare("SELECT status FROM mate_tasks").first()).status, "running");
+    assert.equal((await db.prepare("SELECT status FROM mate_sessions").first()).status, "open");
+    assert.equal((await db.prepare("SELECT active_task_id FROM mate_work_threads").first()).active_task_id, task.id);
+    assert.equal((await db.prepare("SELECT count(*) AS n FROM mate_task_events WHERE type='mate.task.concluded'").first()).n, 0);
+  });
+
+  it("creates exactly one Run when two starts observe the same queued task", async () => {
+    const bindings = env();
+    const created = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "mate_call", instruction: "Read policy" }
+    }), bindings);
+    const task = (await created.json()).task;
+    const db = bindings.RUNTIME_DB;
+    const raced = afterTaskRead(db, () => startTask(db, task.mateId, { userId: "user-a" }, "live", task.id, task.releaseId));
+    await assert.rejects(startTask(raced, task.mateId, { userId: "user-a" }, "live", task.id, task.releaseId),
+      error => error.code === "task_not_queued");
+    assert.equal((await db.prepare("SELECT count(*) AS n FROM mate_task_runs").first()).n, 1);
+    assert.equal((await db.prepare("SELECT attempt_count FROM mate_tasks").first()).attempt_count, 1);
+    assert.equal((await db.prepare("SELECT count(*) AS n FROM mate_task_events WHERE type='mate.task.started'").first()).n, 1);
+  });
+
+  it("rolls back the task and thread claim when inserting a Run fails", async () => {
+    const bindings = env();
+    const created = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "mate_call", instruction: "Read policy" }
+    }), bindings);
+    const task = (await created.json()).task;
+    const db = bindings.RUNTIME_DB;
+    db.database.exec("CREATE TRIGGER fail_run BEFORE INSERT ON mate_task_runs BEGIN SELECT RAISE(ABORT, 'injected run failure'); END");
+    await assert.rejects(startTask(db, task.mateId, { userId: "user-a" }, "live", task.id, task.releaseId), /injected run failure/);
+    assert.equal((await db.prepare("SELECT status FROM mate_tasks").first()).status, "queued");
+    assert.equal((await db.prepare("SELECT active_task_id FROM mate_work_threads").first()).active_task_id, null);
+    assert.equal((await db.prepare("SELECT count(*) AS n FROM mate_task_events").first()).n, 1);
   });
 
   it("durably admits a Task, completes it after the response, and does not replay an alarm", async () => {

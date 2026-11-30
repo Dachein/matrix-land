@@ -1,6 +1,7 @@
 import { loadRuntimeDefinition } from "./controlPlane.ts";
 import { concludeTask, readTask } from "./storage.ts";
 import { executeConfiguredTask } from "./taskExecutor.ts";
+import { persistTaskAdmission, type TaskAdmission } from "./taskAdmission.ts";
 import { RuntimeHttpError, type RuntimeEnv, type RuntimeMode, type RuntimePrincipal } from "./types.ts";
 
 type BackgroundTask = {
@@ -39,6 +40,18 @@ export class MateTaskRunner {
   }
 
   async fetch(request: Request) {
+    if (request.method === "POST" && new URL(request.url).pathname === "/admit") {
+      const admission = await request.json() as TaskAdmission;
+      return this.ctx.blockConcurrencyWhile(async () => {
+        try {
+          return Response.json({ task: await persistTaskAdmission(this.ctx.storage, this.env, admission) }, { status: 202 });
+        } catch (error) {
+          // Expected conflicts must not escape the gate and reset the object.
+          if (error instanceof RuntimeHttpError) return Response.json({ error: error.code }, { status: error.status });
+          throw error;
+        }
+      });
+    }
     if (request.method !== "POST" || new URL(request.url).pathname !== "/enqueue") {
       return new Response(null, { status: 404 });
     }

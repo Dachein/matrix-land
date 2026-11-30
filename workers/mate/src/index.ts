@@ -12,8 +12,8 @@ import { resolveRuntimeCapabilityProfile, runtimeCapabilityProfile, runtimeSurfa
 import { clearOwnerPreviewData } from "./previewCleanup.ts";
 import { bootstrapMateSchedules, runMateScheduleNow } from "./scheduler.ts";
 import {
+  cancelQueuedTask,
   createConversation,
-  createTask,
   listApprovals,
   listConversations,
   listConversationPage,
@@ -30,6 +30,7 @@ import { sendMateProactiveEmail } from "./emailDelivery.ts";
 import { readWorkThread, listWorkThreads } from "./workThreads.ts";
 import { readWorkThreadPage } from "./workThreadPage.ts";
 import { enqueueBackgroundTask } from "./taskRunner.ts";
+import { admitTask } from "./taskAdmission.ts";
 import { mateWebShell, type MateWebSurface } from "./web.ts";
 import { isSupportedAttachment, readAgentAttachment } from "./agentTools/documents.ts";
 import { HttpError as MateToolHttpError } from "./agentTools/http.ts";
@@ -200,7 +201,7 @@ async function route(request: Request, env: RuntimeEnv) {
     throw new RuntimeHttpError(404, "runtime_workspace_route_not_found");
   }
 
-  const match = url.pathname.match(/^\/v1\/(owner-test\/)?mates\/([^/]+)(?:\/(runtime|conversations|tasks|preferences|approvals|todos|reminders|threads))?(?:\/([^/]+))?(?:\/(decision|run|runs|receipt))?$/);
+  const match = url.pathname.match(/^\/v1\/(owner-test\/)?mates\/([^/]+)(?:\/(runtime|conversations|tasks|preferences|approvals|todos|reminders|threads))?(?:\/([^/]+))?(?:\/(decision|run|runs|receipt|cancel))?$/);
   if (!match?.[2]) throw new RuntimeHttpError(404, "runtime_route_not_found");
   const mode: RuntimeMode = match[1] ? "preview" : "live";
   const mateId = decodeURIComponent(match[2]);
@@ -261,11 +262,17 @@ async function route(request: Request, env: RuntimeEnv) {
       return json({ tasks: await listTasks(env.RUNTIME_DB, mateId, principal, mode, url.searchParams.get("conversationId") || undefined) });
     }
     if (request.method === "POST" && !resourceId) {
-      return json({ task: await createTask(env.RUNTIME_DB, definition, principal, mode, await readJson(request)) }, { status: 202 });
+      return json({ task: await admitTask(env, definition, principal, mode, await readJson(request), request.headers.get("Idempotency-Key")) }, { status: 202 });
     }
     if (request.method === "GET" && resourceId && !action) return json({ task: await readTask(env.RUNTIME_DB, mateId, principal, mode, resourceId) });
     if (request.method === "GET" && resourceId && action === "runs") {
       return json({ runs: await listTaskRuns(env.RUNTIME_DB, mateId, principal, mode, resourceId) });
+    }
+    if (request.method === "POST" && resourceId && action === "cancel") {
+      assertCallerIdentityNotSelected(await readJson(request));
+      const task = await readTask(env.RUNTIME_DB, mateId, principal, mode, resourceId);
+      assertTaskCanRunThroughPublicRoute(task);
+      return json({ task: await cancelQueuedTask(env.RUNTIME_DB, mateId, principal, mode, resourceId) });
     }
     if (request.method === "POST" && resourceId && action === "receipt") {
       assertCallerIdentityNotSelected(await readJson(request));
@@ -462,7 +469,7 @@ function json(body: unknown, init: ResponseInit = {}) {
 function cors(headers: Headers) {
   headers.set("access-control-allow-origin", "*");
   headers.set("access-control-allow-methods", "DELETE,GET,POST,PUT,PATCH,OPTIONS");
-  headers.set("access-control-allow-headers", "Authorization,Content-Type,X-Workspace-User-Id,X-Workspace-Org-Id,X-Workspace-Scopes,X-Workspace-Caller-Kind");
+  headers.set("access-control-allow-headers", "Authorization,Content-Type,Idempotency-Key,X-Workspace-User-Id,X-Workspace-Org-Id,X-Workspace-Scopes,X-Workspace-Caller-Kind");
   headers.set("access-control-expose-headers", "X-Workspace-Chat-Next-Cursor,X-Request-Id");
   headers.set("cache-control", "private, no-store");
 }

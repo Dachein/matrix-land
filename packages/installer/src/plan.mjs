@@ -19,6 +19,7 @@ export async function buildPlan(input,root,{upgrade=false}={}){
  for(const r of resources)steps.push({id:`resource:${r.kind}:${r.key}`,action:`Create or verify ${r.kind} ${r.name}`});
  for(const r of resources.filter(x=>x.kind==='d1'))steps.push({id:`migrate:${r.key}`,action:`Apply forward migrations to ${r.name}`});
  steps.push({id:'identity:initialize',action:'Configure email allowlist and one-time owner claim'});
+ if(services.includes('knowledge')&&services.includes('mcp'))steps.push({id:'identity:knowledge-resource',action:'Register the installed Knowledge service for read-only resource tokens if unconfigured'});
  for(const name of services.filter(n=>n!=='portal'))steps.push({id:`stage:${name}`,action:`Stage ${name} without public routes`});
  for(const name of services.filter(n=>n!=='portal'))steps.push({id:`deploy:${name}`,action:`Bind and publish ${name}`});
  steps.push({id:'deploy:portal',action:'Publish Portal and attach its domain'},{id:'verify',action:'Check deployed services and record business acceptance requirements'});

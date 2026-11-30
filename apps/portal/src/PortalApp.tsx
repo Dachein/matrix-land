@@ -637,7 +637,7 @@ export function PortalApp() {
       );
     }
 
-    if (route.page === "data-map") return <PortalRouteSuspense><PortalDataMap key={JSON.stringify([catalog.currentUser.id, route.ref])} initialRef={route.ref} /></PortalRouteSuspense>;
+    if (route.page === "data-map") return <PortalRouteSuspense><PortalDataMap key={JSON.stringify([catalog.currentUser.id, route.ref])} initialRef={route.ref} knowledgeEnabled={modules.includes('knowledge')} /></PortalRouteSuspense>;
     if (route.page === "improvements") return <PortalRouteSuspense><PortalImprovements key={JSON.stringify([catalog.currentUser.id, route.signalId, route.candidateId])} signalId={route.signalId} candidateId={route.candidateId} /></PortalRouteSuspense>;
 
     if (route.page === "studio") {

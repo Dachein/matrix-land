@@ -6,23 +6,30 @@ import {createOntologyMapSource} from './ontology.ts';
 import type {OntologyDefinition} from '../../../src/shared/ontology.ts';
 import {readOntologyDependents} from '../ontology/dependents.ts';
 import {createReleaseObservationMapSource} from './releaseObservations.ts';
+import {createKnowledgeMapSource,type KnowledgeMapReader} from './knowledge.ts';
 
 type Row=Record<string,unknown>;
-type Deps<User extends {id:string}>={resolveCurrentUser(context:PagesContext):Promise<User>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean;readRelease?(context:PagesContext,user:User,appId:string,deploymentId:string):Promise<unknown>};
+type Deps<User extends {id:string}>={resolveCurrentUser(context:PagesContext):Promise<User>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean;readRelease?(context:PagesContext,user:User,appId:string,deploymentId:string):Promise<unknown>;knowledge?:KnowledgeMapReader};
+type KnowledgeDetail=Awaited<ReturnType<ReturnType<typeof createKnowledgeMapSource>['read']>>;
 const str=(value:unknown)=>typeof value==='string'?value:'';
 function rows(value:unknown):Row[]{if(!Array.isArray(value)||value.some(v=>!v||typeof v!=='object'||Array.isArray(v)))throw new HttpError(502,'data_map_source_invalid');return value;}
 function row(value:unknown):Row {if(!value||typeof value!=='object'||Array.isArray(value))throw new HttpError(502,'data_map_source_invalid');return value as Row;}
 function ref(value:string){try{return parseObjectRef(value);}catch{throw new HttpError(400,'invalid_object_reference');}}
 export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
  const {readRelease}=deps;
- function requireModule(context:PagesContext,kind:string){if(kind.startsWith('ontology_')&&deps.allowOntology===false)throw new HttpError(403,'ontology_metadata_scope_required');const needed=kind==='run'?'mate':['app','agent','app_version','agent_version','ontology_model','ontology_version'].includes(kind)?'studio':undefined;if(needed&&!workspaceModulesFromEnv(context.env).includes(needed))throw new HttpError(404,'data_map_module_disabled');}
+ const knowledge=deps.knowledge&&createKnowledgeMapSource(deps.knowledge);
+ function requireModule(context:PagesContext,kind:string){if(kind.startsWith('ontology_')&&deps.allowOntology===false)throw new HttpError(403,'ontology_metadata_scope_required');if(kind==='knowledge_object'&&!knowledge)throw new HttpError(403,'knowledge_metadata_scope_required');const needed=kind==='knowledge_object'?'knowledge':kind==='run'?'mate':['app','agent','app_version','agent_version','ontology_model','ontology_version'].includes(kind)?'studio':undefined;if(needed&&!workspaceModulesFromEnv(context.env).includes(needed))throw new HttpError(404,'data_map_module_disabled');}
  const ontology=(userId:string)=>createOntologyMapSource((context,reference)=>read(context,userId,reference));
  function project(reference:ObjectRef,value:Row):MapObject{
   if(str(value.id)!==reference.id)throw new HttpError(502,'data_map_source_invalid');
   return {ref:objectRef(reference),kind:reference.kind,title:(str(value.title)||str(value.name)||str(value.displayName)||str(value.objective)||String(value.version??reference.id)).slice(0,240),status:str(value.status).slice(0,80),source:reference.kind==='run'?'runtime':['feedback','task','ontology_model','ontology_version'].includes(reference.kind)?'core':'apps',observedAt:new Date().toISOString()};
  }
- async function read(context:PagesContext,userId:string,reference:ObjectRef):Promise<{node:MapObject;raw:Row}>{
+ async function read(context:PagesContext,userId:string,reference:ObjectRef):Promise<{node:MapObject;raw:Row;knowledgeDetail?:KnowledgeDetail}>{
   requireModule(context,reference.kind);let value:Row;
+  if(reference.kind==='knowledge_object'){
+   const knowledgeDetail=await knowledge!.read(context,reference.id);
+   return {node:knowledgeDetail.node,raw:{},knowledgeDetail};
+  }
   const db=requireDb(context.env.DB);
   if(reference.kind==='feedback'||reference.kind==='task'){
    const table=reference.kind==='feedback'?'improvement_signals':'improvement_tasks';
@@ -41,8 +48,14 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
  return{
   async list(context:PagesContext):Promise<MapPage>{
    const user=await deps.resolveCurrentUser(context),url=new URL(context.request.url),kind=url.searchParams.get('kind')??'feedback',cursor=url.searchParams.get('after');
-   if(!['app','agent','feedback','task','app_version','agent_version','ontology_model','ontology_version'].includes(kind))throw new HttpError(400,'data_map_kind_requires_reference');
+   if(!['app','agent','feedback','task','app_version','agent_version','ontology_model','ontology_version','knowledge_object'].includes(kind))throw new HttpError(400,'data_map_kind_requires_reference');
    requireModule(context,kind);const typed=kind as ObjectRef['kind'];
+   if(kind==='knowledge_object'){
+    for(const name of url.searchParams.keys())if(!['kind','parent','after'].includes(name)||url.searchParams.getAll(name).length!==1)throw new HttpError(400,'data_map_invalid_query');
+    const parent=url.searchParams.get('parent'), anchor=parent===null?undefined:ref(parent);
+    if(anchor&&anchor.kind!=='knowledge_object')throw new HttpError(400,'data_map_parent_invalid');
+    return knowledge!.list(context,anchor?.id,cursor);
+   }
    if(kind==='ontology_model'||kind==='ontology_version'){
     for(const name of url.searchParams.keys())if(!['kind','parent','after'].includes(name)||url.searchParams.getAll(name).length!==1)throw new HttpError(400,'data_map_invalid_query');
     const parent=url.searchParams.get('parent');if(parent!==null)ref(parent);
@@ -75,7 +88,7 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
     ?createReleaseObservationMapSource((ctx,appId,id)=>readRelease(ctx,user,appId,id)):undefined;
    if(reference.kind==='release_observation'&&!observationSource)throw new HttpError(readRelease?404:403,'data_map_release_observation_unavailable');
    const observation=reference.kind==='release_observation'?await observationSource!.read(context,user.id,reference.id):undefined;
-   const {node,raw}=observation?{node:observation.node,raw:{} as Row}:await read(context,user.id,reference);
+   const {node,raw,knowledgeDetail}=observation?{node:observation.node,raw:{} as Row,knowledgeDetail:undefined}:await read(context,user.id,reference);
    const result:MapDetail={schemaVersion:1,object:node,neighbors:[],edges:[],incomplete:false};
    const db=requireDb(context.env.DB);
    function connect(neighbor:MapObject,kind:MapDetail['edges'][number]['kind'],reverse=false){
@@ -88,7 +101,16 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
     try{if(objectRef(target)===node.ref)return;const {node:neighbor}=await read(context,user.id,target);connect(neighbor,kind,reverse);}
     catch(error){if(error instanceof HttpError&&[400,403,404].includes(error.status))return;result.incomplete=true;}
    }
-   if(observation){
+   if(knowledgeDetail){
+    if(knowledgeDetail.parent)connect(knowledgeDetail.parent,'contains',true);
+    for(const child of knowledgeDetail.children)connect(child,'contains');
+    result.incomplete=knowledgeDetail.incomplete;
+    const {results=[]}=await db.prepare(`SELECT id FROM improvement_signals
+     WHERE author_user_id=? AND subject_type='knowledge' AND subject_id=? ORDER BY created_at DESC, id DESC LIMIT 6`)
+     .bind(user.id,reference.id).all<{id:string}>();
+    if(results.length>5)result.incomplete=true;
+    for(const signal of results.slice(0,5))await link({kind:'feedback',id:signal.id},'reports_on',true);
+   }else if(observation){
     await link({kind:'feedback',id:observation.signalId},'has_observation',true);
     await link({kind:'task',id:observation.taskId},'has_observation',true);
     await link(observation.releaseRef,'observes_release');
@@ -119,6 +141,7 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
    }else if(reference.kind==='feedback'){
     const task=await db.prepare('SELECT id FROM improvement_tasks WHERE signal_id=? AND author_user_id=?').bind(reference.id,user.id).first<{id:string}>();if(task)await link({kind:'task',id:task.id},'proposes');
     if(raw.subject_type==='app'||raw.subject_type==='agent'){try{const target={kind:raw.subject_type,id:str(raw.subject_id)} as ObjectRef;objectRef(target);await link(target,'reports_on');}catch{/* Unverified reporter coordinates are not graph objects. */}}
+    if(raw.subject_type==='knowledge'&&knowledge)await link({kind:'knowledge_object',id:str(raw.subject_id)},'reports_on');
     const merge=await db.prepare('SELECT target_signal_id AS id FROM improvement_merges WHERE source_signal_id=? AND author_user_id=?').bind(reference.id,user.id).first<{id:string}>();if(merge)await link({kind:'feedback',id:merge.id},'merged_into');
     const children=await db.prepare('SELECT source_signal_id AS id FROM improvement_merges WHERE target_signal_id=? AND author_user_id=? ORDER BY id LIMIT 21').bind(reference.id,user.id).all<{id:string}>();
     if((children.results??[]).length>20)result.incomplete=true;

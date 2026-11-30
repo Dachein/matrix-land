@@ -26,6 +26,7 @@ import {
 } from "./objects/access.ts";
 import { normalizePath } from "./paths.ts";
 import { listObjects, listSharedWithMe } from "./objects/listing.ts";
+import { readKnowledgeDataMap } from "./objects/dataMap.ts";
 import { objectJsonListForPrincipal, objectJsonForPrincipal, versionJson } from "./objects/representation.ts";
 import { createFolder } from "./mutations/folders.ts";
 import { mutationContextFromRequest, requireArgString } from "./mutations/context.ts";
@@ -92,6 +93,15 @@ export async function handleRequest(request: Request, env: Env, requestId: strin
   if (request.method === "GET" && path === "/api/session") {
     const principal = await resolvePrincipal(request, env);
     return json({ principal: publicPrincipal(principal), requestId });
+  }
+
+  const mapMatch = path.match(/^\/api\/data-map\/objects(?:\/([A-Za-z0-9_-]+)(\/children)?)?$/);
+  if (request.method === 'GET' && mapMatch) {
+    const principal = await resolvePrincipal(request, env);
+    assertScope(principal, ['workspace:knowledge:read']);
+    return json(await readKnowledgeDataMap(env, principal, url, mapMatch[1], Boolean(mapMatch[2])), {
+      headers: {'Cache-Control': 'private, no-store'}
+    });
   }
 
   if (request.method === "GET" && path === "/api/capabilities") {

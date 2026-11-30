@@ -194,3 +194,32 @@ test('a mobile map link opens the selected observation below the fixed header', 
   await expectInsideViewport(selection);
   expect(await selection.evaluate(element=>element.getBoundingClientRect().top>=document.querySelector('.portal-mobile-header')!.getBoundingClientRect().bottom)).toBe(true);
 });
+
+test('knowledge folders expose paged children and file source links in the mobile map', async ({ page }) => {
+  await page.setViewportSize({width:390,height:720});
+  await page.addInitScript(()=>localStorage.setItem('workspace-ai:locale','zh-CN'));
+  await mockPortalApis(page);
+  const folder = {ref:objectRef({kind:'knowledge_object',id:'folder-1'}), title:'研究资料', status:'folder',
+    kind:'knowledge_object', source:'knowledge', observedAt:'2026-11-30T00:00:00.000Z'} as const;
+  const file = {...folder, ref:objectRef({kind:'knowledge_object',id:'file-1'}), title:'市场报告.md',status:'file'} as const;
+  const edge = {kind:'contains',from:folder.ref,to:file.ref} as const;
+  await page.route(/\/api\/data-map\?/,route=>{
+    const url=new URL(route.request().url());
+    const objects=url.searchParams.has('parent')?[file]:url.searchParams.get('kind')==='knowledge_object'?[folder]:[];
+    return route.fulfill({json:{schemaVersion:1, objects, nextCursor:null} satisfies MapPage});
+  });
+  await page.route(/\/api\/data-map\/object\?/,route=>{
+    const folderSelected=new URL(route.request().url()).searchParams.get('ref')===folder.ref;
+    return route.fulfill({json:{schemaVersion:1,object:folderSelected?folder:file,neighbors:folderSelected?[file]:[folder],edges:[edge],incomplete:false} satisfies MapDetail});
+  });
+  await page.goto('/data-map?'+new URLSearchParams({ref:folder.ref}));
+  const detail=page.locator('.data-map-detail');
+  await expectInsideViewport(detail.getByRole('heading',{name:folder.title,exact:true}));
+  await detail.getByRole('button',{name:'浏览文件夹'}).click();
+  const child=page.locator('.data-map-layout aside').getByRole('button',{name:/市场报告\.md/});
+  await expectInsideViewport(child);
+  await child.click();
+  await expect(detail.getByRole('link',{name:'在知识库中打开文件'})).toHaveAttribute('href','/k/view/file-1');
+  await expect(detail.getByRole('button',{name:/研究资料/}).first()).toBeVisible();
+  await expectNoHorizontalOverflow(detail);
+});

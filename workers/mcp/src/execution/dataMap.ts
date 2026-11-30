@@ -7,6 +7,7 @@ import {dataMapSchema} from '../../../../src/shared/dataMap.ts';
 import {assertScope,signJwt} from '../auth.ts';
 import {HttpError,type Env,type Principal} from '../types.ts';
 import type {PagesContext} from '../../../../functions/api/env.ts';
+import {callKnowledgeMapWorker} from './clients/knowledge.ts';
 export async function callDataMapTool(name:string,args:Record<string,unknown>,env:Env,principal:Principal){
  assertScope(principal,['workspace:data-map:read']);
  try{
@@ -16,6 +17,7 @@ export async function callDataMapTool(name:string,args:Record<string,unknown>,en
   const query=new URLSearchParams(Object.fromEntries(Object.entries(args).filter(([key,value])=>['kind','after','parent'].includes(key)&&typeof value==='string')) as Record<string,string>);
   const context={env:{...env,PORTAL_ISSUER:env.PORTAL_URL??env.AUTH_ISSUER},request:new Request('https://data-map.internal/api/data-map?'+query)} as PagesContext;
   const api=createDataMapApi({allowOntology:principal.scopes.includes('workspace:ontology:read'),
+   knowledge:principal.scopes.includes('workspace:knowledge:read')&&!principal.folderEditScope?(_ctx,path)=>callKnowledgeMapWorker(env,principal,path):undefined,
    readRelease:principal.scopes.includes('workspace:improvements:read')?readAppReleaseEvidence:undefined,
    resolveCurrentUser:async()=>user,apps:(ctx,path)=>readMapApps(ctx,path,fetch,{resolveCurrentUser:async()=>user,signAppsToken:async(_env,payload)=>signJwt(payload,env.APPS_JWT_SECRET)}),run:async(_ctx,reference)=>{
    const configured=env.MATE_RUNTIME_URL,secret=env.MATE_RUNTIME_JWT_SECRET;if(!configured||!secret||secret.trim().length<32||!env.APPS_ORG_ID)throw new HttpError(503,'data_map_runtime_unavailable');

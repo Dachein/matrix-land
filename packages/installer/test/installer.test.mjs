@@ -12,7 +12,7 @@ import {seal,unseal,atomicJson,withLock,runSteps} from '../src/state.mjs';
 import {Cloudflare} from '../src/cloudflare.mjs';
 import {renderWorker} from '../src/render.mjs';
 import {serveSetup} from '../src/local-server.mjs';
-import {apiJson,verifyLiteLLM,initializeEntra} from '../src/integrations.mjs';
+import {apiJson,verifyLiteLLM,initializeEntra,initializeKnowledgeResource} from '../src/integrations.mjs';
 import {renderServerBundle,sshArgs} from '../src/server.mjs';
 import {applyPlan} from '../src/executor.mjs';
 const repo=fileURLToPath(new URL('../../../',import.meta.url));
@@ -39,6 +39,22 @@ test('plan selects only needed resources and fingerprints deployable source',asy
  const root=await fixture(t),plan=await buildPlan(example,root);assert.deepEqual(plan.services,['auth','portal']);assert.equal(plan.resources.length,3);assert.equal(plan.steps.at(-1).id,'verify');
  await writeFile(resolve(root,'src/change.ts'),'export const release=2');assert.notEqual((await buildPlan(example,root)).id,plan.id);
  const expanded=await buildPlan({...example,modules:['knowledge','studio','operations']},root);assert(expanded.resources.some(x=>x.kind==='queue'));assert(expanded.services.includes('backup'));assert(!expanded.services.includes('mate'));
+});
+test('installation registers a read-only Knowledge audience and preserves custom resource policies',async t=>{
+ const root=await fixture(t),step='identity:knowledge-resource';
+ const enabled=await buildPlan({...example,modules:['knowledge','connections']},root);
+ assert.ok(enabled.steps.findIndex(item=>item.id===step)>enabled.steps.findIndex(item=>item.id==='migrate:auth'));
+ for(const module of ['knowledge','connections'])assert.equal((await buildPlan({...example,modules:[module]},root)).steps.some(item=>item.id===step),false);
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+ db.exec(await readFile(resolve(repo,'schemas/auth/0001_initial.sql'),'utf8'));
+ const cf={async query(id,sql,args){assert.equal(id,'auth-fixture');db.prepare(sql).run(...args);}};
+ const audience=`https://${enabled.config.domains.services.knowledge}`;
+ await initializeKnowledgeResource(cf,'auth-fixture',audience);
+ const resource=()=>({...db.prepare("SELECT status,audience,access_mode,allowed_scopes_json FROM auth_resource_clients WHERE id='workspace-knowledge'").get()});
+ assert.deepEqual(resource(),{status:'listed',audience,access_mode:'public',allowed_scopes_json:'["workspace:knowledge:read"]'});
+ db.prepare("UPDATE auth_resource_clients SET access_mode='targeted', status='draft' WHERE id='workspace-knowledge'").run();
+ const custom=resource();await initializeKnowledgeResource(cf,'auth-fixture','https://another-knowledge.example.test');
+ assert.deepEqual(resource(),custom);
 });
 test('exact mailbox configuration includes the owner and reaches the authentication worker',async t=>{
  const root=await fixture(t),input={...example,identity:{...example.identity,allowedEmails:['OWNER@example.com','owner@example.com']}};

@@ -8,8 +8,10 @@ export async function saveSummary(root,plan,result,progress){
   brand:plan.config.brand.name,accountId:plan.config.cloudflare.accountId,zoneId:plan.config.cloudflare.zoneId,
   ownerEmail:plan.config.identity.ownerEmail,release:plan.release,modules:plan.config.modules,
   acceptance:result.acceptance??{status:'pending'},error:result.ok?null:result.error,
-  progress:progress.map(({step,status})=>({step,status})),
-  nextSteps:['下载安装备份，并与凭据库密码分开保管。','用指定管理员邮箱登录，完成首次所有权认领。','完成已启用模块的真实功能验收。'],
+  ...(result.ok&&result.portalRelease?{portalRelease:result.portalRelease,portalVerification:result.portalVerification}:{}),
+  progress:progress.map(({step,status,attempt,reason})=>({step,status,...(attempt?{attempt}:{}),...(reason?{reason}:{})})),
+  nextSteps:result.ok?['下载安装备份，并与凭据库密码分开保管。','用指定管理员邮箱登录，完成首次所有权认领。','完成已启用模块的真实功能验收。']:
+   ['核对失败步骤，使用原计划继续执行。'],
   backupDirectory:directory};
  await atomicJson(resolve(directory,'summary.json'),summary);
  return summary;

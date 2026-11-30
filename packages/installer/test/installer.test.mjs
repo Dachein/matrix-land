@@ -124,13 +124,13 @@ test('integration calls never forward credentials through redirects or another o
 test('LiteLLM checks database, team and model scope rather than accepting a homepage',async()=>{const config={baseUrl:'https://models.example.com',models:['test-model']};const fake=async url=>Response.json(url.pathname==='/health/readiness'?{db:'connected'}:url.pathname==='/team/info'?{team_info:{team_id:'team-1'}}:url.pathname==='/key/info'?{info:{team_id:'team-1'}}:{data:[{id:'test-model'}]});assert.equal((await verifyLiteLLM(config,{token:'admin',serviceKey:'runtime',teamId:'team-1',fetchImpl:fake})).teamId,'team-1');await assert.rejects(verifyLiteLLM(config,{token:'admin',serviceKey:'runtime',teamId:'team-1',fetchImpl:async()=>Response.json({db:'not connected'})}),/database_not_ready/);});
 test('install, interrupted retry and upgrade preserve data, secrets and resource IDs',async t=>{
  const root=await fixture(t),dbs=new Map(),remote={databases:[],buckets:[],pages:null,domains:[],dns:[]},calls=[],env={CLOUDFLARE_API_TOKEN:'cf-private',WORKSPACE_VAULT_PASSWORD:'local-test-password-long'},directory=resolve(root,'.workspace/example-prod');
- let lost=true,lostPortal=true,wrongMarker=true,portalUploads=0,portalMarker;
+ let lost=true,lostPortal=true,wrongMarker=true,withholdMarker=false,portalUploads=0,portalMarker;
  const fetchImpl=async(input,options={})=>{
   const u=new URL(input),path=u.pathname,method=options.method??'GET',body=options.body?JSON.parse(options.body):null;calls.push([method,path]);
   if(u.hostname!=='api.cloudflare.com'){
    if(path===portalReleaseMarkerPath){
     assert.equal(u.hostname,example.domains.portalHostname);
-    if(wrongMarker){wrongMarker=false;return Response.json({schemaVersion:1,id:crypto.randomUUID()});}
+    if(wrongMarker||withholdMarker){wrongMarker=false;return Response.json({schemaVersion:1,id:crypto.randomUUID()});}
     return Response.json(portalMarker);
    }
    return Response.json(path==='/api/public/brand'?{brand:{name:'Example Workspace'}}:{ok:true});
@@ -172,10 +172,13 @@ test('install, interrupted retry and upgrade preserve data, secrets and resource
   if(args.includes('--secrets-file')){const config=JSON.parse(await readFile(args[args.indexOf('--config')+1],'utf8')),secrets=JSON.parse(await readFile(args[args.indexOf('--secrets-file')+1],'utf8'));assert(secrets.AUTH_JWT_SECRET);deployments.push({config,secrets});}
   return 'deployed';
  };
- const plan=await buildPlan(example,root);await assert.rejects(applyPlan(plan,root,{env,fetchImpl,run}),/simulated_lost_response/);
- await assert.rejects(applyPlan(plan,root,{env,fetchImpl,run}),/simulated_lost_portal_response/);
- await assert.rejects(applyPlan(plan,root,{env,fetchImpl,run}),/portal_release_marker_mismatch/);
- const installed=await applyPlan(plan,root,{env,fetchImpl,run});assert.equal(installed.acceptance.status,'pending');assert.equal(remote.databases.length,2);assert.equal(remote.buckets.length,1);
+ const progress=[], options={env,fetchImpl,run,waitForPortalRetry:async()=>{},onProgress:event=>progress.push(event)};
+ const plan=await buildPlan(example,root);await assert.rejects(applyPlan(plan,root,options),/simulated_lost_response/);
+ await assert.rejects(applyPlan(plan,root,options),/simulated_lost_portal_response/);
+ const installed=await applyPlan(plan,root,options);assert.equal(installed.acceptance.status,'pending');assert.equal(remote.databases.length,2);assert.equal(remote.buckets.length,1);
+ assert.deepEqual(progress.find(event=>event.step==='verify'&&event.status==='retrying'),{step:'verify',status:'retrying',attempt:2,reason:'marker_pending'});
+ assert.equal(installed.portalVerification.attempts,2);
+ assert.equal(installed.portalRelease.deploymentId,remote.pages.canonical_deployment.id);
  assert.equal(portalUploads,1);
  const before=JSON.parse(await readFile(resolve(directory,'state.json'),'utf8')),vaultBefore=unseal(JSON.parse(await readFile(resolve(directory,'vault.json'),'utf8')),env.WORKSPACE_VAULT_PASSWORD);
  assert.equal(vaultBefore.INSTALLER_CREDENTIALS.CLOUDFLARE_API_TOKEN,env.CLOUDFLARE_API_TOKEN);
@@ -190,7 +193,21 @@ test('install, interrupted retry and upgrade preserve data, secrets and resource
  assert.equal(coreDb.prepare('SELECT name FROM teams WHERE id=?').get(example.installationId).name,example.brand.name);
  coreDb.prepare('INSERT INTO users(id,team_id,name,email,role) VALUES(?,?,?,?,?)').run('saved-user',example.installationId,'Person','person@example.com','admin');
  await writeFile(resolve(root,'package.json'),JSON.stringify({version:'0.2.0'}));await writeFile(resolve(root,'schemas/auth/0003_upgrade_test.sql'),'CREATE TABLE upgrade_marker (id TEXT PRIMARY KEY);');
- const upgrade=await buildPlan(example,root,{upgrade:true});await applyPlan(upgrade,root,{env:{WORKSPACE_VAULT_PASSWORD:env.WORKSPACE_VAULT_PASSWORD},fetchImpl,run});assert.equal(authDb.prepare("SELECT email FROM auth_users WHERE id='saved-user'").get().email,'person@example.com');assert(authDb.prepare("SELECT name FROM sqlite_master WHERE name='upgrade_marker'").get());
+ const upgrade=await buildPlan(example,root,{upgrade:true});
+ const upgradeOptions={...options,env:{WORKSPACE_VAULT_PASSWORD:env.WORKSPACE_VAULT_PASSWORD}};
+ withholdMarker=true;
+ await assert.rejects(applyPlan(upgrade,root,upgradeOptions),{message:'portal_release_visibility_timeout',safeCode:'portal_release_visibility_timeout'});
+ const pending=JSON.parse(await readFile(resolve(directory,'state.json'),'utf8'));
+ assert.equal(pending.steps['deploy:portal'].status,'succeeded');
+ assert.equal(pending.steps.verify.error,'portal_release_visibility_timeout');
+ assert.equal(pending.deployedFingerprint,plan.fingerprint);
+ assert.equal(coreDb.prepare('SELECT count(*) AS count FROM portal_release_receipts').get().count,1);
+ const retryStart=progress.length;
+ withholdMarker=false;
+ await applyPlan(upgrade,root,upgradeOptions);
+ assert.deepEqual(progress.slice(retryStart),[{step:'verify',status:'running'},{step:'verify',status:'succeeded'}]);
+ assert.equal(authDb.prepare("SELECT email FROM auth_users WHERE id='saved-user'").get().email,'person@example.com');
+ assert(authDb.prepare("SELECT name FROM sqlite_master WHERE name='upgrade_marker'").get());
  const after=JSON.parse(await readFile(resolve(directory,'state.json'),'utf8'));assert.equal(after.deployedRelease,'0.2.0');assert.deepEqual(after.resources,before.resources);assert.equal(unseal(JSON.parse(await readFile(resolve(directory,'vault.json'),'utf8')),env.WORKSPACE_VAULT_PASSWORD).AUTH_JWT_SECRET,vaultBefore.AUTH_JWT_SECRET);assert(after.backupDirectory);assert.equal(remote.databases.length,2);assert.equal(deployments.length,3);
  assert.equal(coreDb.prepare("SELECT role FROM users WHERE id='saved-user'").get().role,'admin');
  assert.equal(portalUploads,2);

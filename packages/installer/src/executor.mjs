@@ -14,7 +14,7 @@ import { deployWithMetadataRetry } from './deployRetry.mjs';
 import { backupFtsDatabase } from './databaseBackup.mjs';
 import { matchingPortalDeployment, portalReleaseCommitMessage, preparePortalRelease, recordPortalRelease } from './portalRelease.mjs';
 
-export async function applyPlan(plan,root,{directory=resolve(root,'.workspace',plan.installationId),env=process.env,fetchImpl=fetch,run=command,onProgress=()=>{}}={}){
+export async function applyPlan(plan,root,{directory=resolve(root,'.workspace',plan.installationId),env=process.env,fetchImpl=fetch,run=command,onProgress=()=>{},waitForPortalRetry}={}){
  const expected=await buildPlan(plan.config,root,{upgrade:plan.mode==='upgrade'});if(expected.id!==plan.id)throw new Error('reviewed_plan_changed_regenerate_plan');
  const previousEncrypted=await readJson(resolve(directory,'vault.json'),null);
  const previousVault=previousEncrypted?unseal(previousEncrypted,env.WORKSPACE_VAULT_PASSWORD):null;
@@ -109,12 +109,17 @@ export async function applyPlan(plan,root,{directory=resolve(root,'.workspace',p
    }
    if(step.id==='verify'){
     const checks=[];
-    for(const name of plan.services.filter(n=>n!=='gateway')){const hostname=name==='portal'?plan.config.domains.portalHostname:plan.config.domains.services[registry[name].domain??name],path=name==='portal'?'/api/public/brand':name==='miniapp'?'/api/miniapp/v1/health':'/health';const response=await fetchImpl(`https://${hostname}${path}`,{redirect:'error',signal:AbortSignal.timeout(30000)});if(!response.ok)throw new Error(`deployed_health_failed:${name}:${response.status}`);const body=await response.json();if(name==='portal'?!body.brand:body.ok!==true)throw new Error(`deployed_health_invalid:${name}`);checks.push({service:name,status:'passed'});}
-    const portalRelease=await recordPortalRelease({cf,fetchImpl,plan,state});
-    state.deployedServices=plan.services;state.deployedRelease=plan.release;state.deployedFingerprint=plan.fingerprint;state.acceptance={status:'pending',checks:['owner-email-login-and-claim',...(plan.config.identity.entra.mode==='disabled'?[]:['entra-real-login']),...(plan.config.models.mode==='disabled'?[]:['model-call-from-cloud'])]};await save();return {checks,portalRelease,acceptance:state.acceptance};
+    for(const name of plan.services.filter(n=>n!=='gateway'&&n!=='portal')){const hostname=plan.config.domains.services[registry[name].domain??name],path=name==='miniapp'?'/api/miniapp/v1/health':'/health';const response=await fetchImpl(`https://${hostname}${path}`,{redirect:'error',signal:AbortSignal.timeout(30000)});if(!response.ok)throw new Error(`deployed_health_failed:${name}:${response.status}`);const body=await response.json();if(body.ok!==true)throw new Error(`deployed_health_invalid:${name}`);checks.push({service:name,status:'passed'});}
+    const portalProof=await recordPortalRelease({cf,fetchImpl,plan,state,wait:waitForPortalRetry,
+      onRetry:retry=>onProgress({step:step.id,status:'retrying',...retry})});
+    checks.push({service:'portal',status:'passed'});
+    state.deployedServices=plan.services;state.deployedRelease=plan.release;state.deployedFingerprint=plan.fingerprint;state.acceptance={status:'pending',checks:['owner-email-login-and-claim',...(plan.config.identity.entra.mode==='disabled'?[]:['entra-real-login']),...(plan.config.models.mode==='disabled'?[]:['model-call-from-cloud'])]};await save();return {checks,...portalProof,acceptance:state.acceptance};
    }
    throw new Error(`unsupported_step:${step.id}`);
   }
-  await runSteps(plan,state,save,execute,onProgress);return {installationId:state.installationId,release:state.deployedRelease,url:`https://${plan.config.domains.portalHostname}`,acceptance:state.acceptance};
+  await runSteps(plan,state,save,execute,onProgress);
+  const {portalRelease,portalVerification}=state.steps.verify?.result??{};
+  return {installationId:state.installationId,release:state.deployedRelease,url:`https://${plan.config.domains.portalHostname}`,acceptance:state.acceptance,
+    ...(portalRelease?{portalRelease}:{}),...(portalVerification?{portalVerification}:{})};
  });
 }

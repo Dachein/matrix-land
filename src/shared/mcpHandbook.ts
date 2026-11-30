@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.7.0";
+export const WORKSPACE_MCP_VERSION = "4.8.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -634,6 +634,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 ];
 
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
+  {version:"4.8.0",releasedAt:"2026-11-30",changes:["data_map_read adds business models and immutable model versions, including source App and pinned cross-model links. Model metadata requires both workspace:data-map:read and workspace:ontology:read. The map does not read business records or execute actions."],changesZh:["data_map_read 新增业务模型及不可覆盖的模型版本，可浏览来源应用和固定版本的跨模型连接。模型元数据同时需要 workspace:data-map:read 与 workspace:ontology:read；地图不读取业务记录或执行动作。"]},
   {version:"4.7.0",releasedAt:"2026-11-30",changes:["ontology_data_read adds related: resolve one declared edge using pinned target models and current permissions on both Apps. Each page checks at most five references; inaccessible targets are omitted. No recursive traversal or action execution."],changesZh:["ontology_data_read 新增 related，按固定目标模型版本和两端当前权限展开一跳关系。每页最多检查 5 个引用，省略不可访问的目标，不递归遍历或执行动作。"]},
   {version:"4.6.0",releasedAt:"2026-11-30",changes:["Add ontology_data_read with explicit business-record consent, pinned source bindings and current source authorization. Cloud Agents must enable business_data in a published release; existing Agents stay disabled."],changesZh:["新增独立授权的 ontology_data_read，按版本绑定及当前来源权限读取业务记录。云端 Agent 需在发布版本启用 business_data，旧 Agent 默认关闭。"]},
   {version:"4.5.0",releasedAt:"2026-11-30",changes:["mate_call start accepts an idempotency key for safe admission retries; cancel stops queued work only. Atomic task transitions prevent late starts and conclusions from overwriting a winning state. Runtime must be enabled separately."],changesZh:["mate_call start 支持幂等键，重试返回原任务；cancel 仅取消尚未开始的任务。原子状态切换防止迟到的启动或结束请求覆盖结果。Runtime 仍需单独启用。"]},

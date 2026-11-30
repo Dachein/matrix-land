@@ -2,18 +2,21 @@ import {objectRef,parseObjectRef, type ObjectRef,type MapObject,type MapDetail,t
 import {HttpError,requireDb} from '../http.ts';
 import type {PagesContext} from '../env.ts';
 import {workspaceModulesFromEnv} from '../../../src/shared/workspaceModules.ts';
+import {createOntologyMapSource} from './ontology.ts';
+import type {OntologyDefinition} from '../../../src/shared/ontology.ts';
 
 type Row=Record<string,unknown>;
-type Deps={resolveCurrentUser(context:PagesContext):Promise<{id:string}>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>};
+type Deps={resolveCurrentUser(context:PagesContext):Promise<{id:string}>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean};
 const str=(value:unknown)=>typeof value==='string'?value:'';
 function rows(value:unknown):Row[]{if(!Array.isArray(value)||value.some(v=>!v||typeof v!=='object'||Array.isArray(v)))throw new HttpError(502,'data_map_source_invalid');return value;}
 function row(value:unknown):Row {if(!value||typeof value!=='object'||Array.isArray(value))throw new HttpError(502,'data_map_source_invalid');return value as Row;}
 function ref(value:string){try{return parseObjectRef(value);}catch{throw new HttpError(400,'invalid_object_reference');}}
 export function createDataMapApi(deps:Deps){
- function requireModule(context:PagesContext,kind:string){const needed=kind==='run'?'mate':['app','agent','app_version','agent_version'].includes(kind)?'studio':undefined;if(needed&&!workspaceModulesFromEnv(context.env).includes(needed))throw new HttpError(404,'data_map_module_disabled');}
+ function requireModule(context:PagesContext,kind:string){if(kind.startsWith('ontology_')&&deps.allowOntology===false)throw new HttpError(403,'ontology_metadata_scope_required');const needed=kind==='run'?'mate':['app','agent','app_version','agent_version','ontology_model','ontology_version'].includes(kind)?'studio':undefined;if(needed&&!workspaceModulesFromEnv(context.env).includes(needed))throw new HttpError(404,'data_map_module_disabled');}
+ const ontology=(userId:string)=>createOntologyMapSource((context,reference)=>read(context,userId,reference));
  function project(reference:ObjectRef,value:Row):MapObject{
   if(str(value.id)!==reference.id)throw new HttpError(502,'data_map_source_invalid');
-  return {ref:objectRef(reference),kind:reference.kind,title:(str(value.title)||str(value.name)||str(value.displayName)||str(value.objective)||String(value.version??reference.id)).slice(0,240),status:str(value.status).slice(0,80),source:reference.kind==='run'?'runtime':['feedback','task'].includes(reference.kind)?'core':'apps',observedAt:new Date().toISOString()};
+  return {ref:objectRef(reference),kind:reference.kind,title:(str(value.title)||str(value.name)||str(value.displayName)||str(value.objective)||String(value.version??reference.id)).slice(0,240),status:str(value.status).slice(0,80),source:reference.kind==='run'?'runtime':['feedback','task','ontology_model','ontology_version'].includes(reference.kind)?'core':'apps',observedAt:new Date().toISOString()};
  }
  async function read(context:PagesContext,userId:string,reference:ObjectRef):Promise<{node:MapObject;raw:Row}>{
   requireModule(context,reference.kind);let value:Row;
@@ -22,7 +25,8 @@ export function createDataMapApi(deps:Deps){
    const table=reference.kind==='feedback'?'improvement_signals':'improvement_tasks';
    const result=await db.prepare(`SELECT * FROM ${table} WHERE id=? AND author_user_id=?`).bind(reference.id,userId).first<Row>();
    if(!result)throw new HttpError(404,'data_map_object_not_found');value=result;
-  }else if(reference.kind==='run')value=await deps.run(context,{mateId:reference.agentId!,taskId:reference.parentId!,runId:reference.id});
+  }else if(reference.kind.startsWith('ontology_'))value=await ontology(userId).read(context,reference);
+  else if(reference.kind==='run')value=await deps.run(context,{mateId:reference.agentId!,taskId:reference.parentId!,runId:reference.id});
   else{
    const root=reference.kind==='app'||reference.kind==='app_version'?'apps':'mates';
    const path=reference.kind.endsWith('_version')?`/data-map/${root}/${reference.parentId}/versions/${reference.id}`:`/data-map/${root}/${reference.id}`;
@@ -34,8 +38,15 @@ export function createDataMapApi(deps:Deps){
  return{
   async list(context:PagesContext):Promise<MapPage>{
    const user=await deps.resolveCurrentUser(context),url=new URL(context.request.url),kind=url.searchParams.get('kind')??'feedback',cursor=url.searchParams.get('after');
-   if(!['app','agent','feedback','task','app_version','agent_version'].includes(kind))throw new HttpError(400,'data_map_kind_requires_reference');
+   if(!['app','agent','feedback','task','app_version','agent_version','ontology_model','ontology_version'].includes(kind))throw new HttpError(400,'data_map_kind_requires_reference');
    requireModule(context,kind);const typed=kind as ObjectRef['kind'];
+   if(kind==='ontology_model'||kind==='ontology_version'){
+    for(const name of url.searchParams.keys())if(!['kind','parent','after'].includes(name)||url.searchParams.getAll(name).length!==1)throw new HttpError(400,'data_map_invalid_query');
+    const parent=url.searchParams.get('parent');if(parent!==null)ref(parent);
+    if(kind==='ontology_version'&&!parent)throw new HttpError(400,'data_map_parent_invalid');
+    const result=await ontology(user.id).list(context,user.id,kind,parent,cursor);
+    return{schemaVersion:1,objects:result.values.map(value=>project({kind,id:value.id,...result.parentId?{parentId:result.parentId}:{}},value)),nextCursor:result.nextCursor};
+   }
    if(kind==='feedback'||kind==='task'){
     if(url.searchParams.has('parent'))throw new HttpError(400,'data_map_parent_invalid');
     let after='';if(cursor){const parsed=ref(cursor);if(parsed.kind!==kind)throw new HttpError(400,'data_map_invalid_cursor');await read(context,user.id,parsed);after=parsed.id;}
@@ -60,10 +71,20 @@ export function createDataMapApi(deps:Deps){
    const result:MapDetail={schemaVersion:1,object:node,neighbors:[],edges:[],incomplete:false};
    const db=requireDb(context.env.DB);
    async function link(target:ObjectRef,kind:MapDetail['edges'][number]['kind'],reverse=false){
-    try{const {node:neighbor}=await read(context,user.id,target);if(!result.neighbors.some(n=>n.ref===neighbor.ref))result.neighbors.push(neighbor);result.edges.push({from:reverse?neighbor.ref:node.ref,to:reverse?node.ref:neighbor.ref,kind});}
+    try{if(objectRef(target)===node.ref)return;const {node:neighbor}=await read(context,user.id,target);if(!result.neighbors.some(n=>n.ref===neighbor.ref))result.neighbors.push(neighbor);const edge={from:reverse?neighbor.ref:node.ref,to:reverse?node.ref:neighbor.ref,kind};if(!result.edges.some(e=>e.from===edge.from&&e.to===edge.to&&e.kind===kind))result.edges.push(edge);}
     catch(error){if(error instanceof HttpError&&[400,403,404].includes(error.status))return;result.incomplete=true;}
    }
-   if(reference.kind==='feedback'){
+   if(reference.kind==='ontology_model'){
+    await link(parseObjectRef(str(raw.sourceAppRef)),'sourced_from');
+    await link({kind:'ontology_version',parentId:reference.id,id:String(raw.currentVersion)},'current_version');
+   }else if(reference.kind==='ontology_version'){
+    await link({kind:'ontology_model',id:reference.parentId!},'version_of');
+    await link(parseObjectRef(str(raw.sourceAppRef)),'sourced_from');
+    const definition=raw.definition as OntologyDefinition;
+    const targets=[...new Map(definition.relations.filter(r=>r.targetModel).map(r=>[r.targetModel!.key+':'+r.targetModel!.version,r.targetModel!])).values()];
+    if(targets.length>10)result.incomplete=true;
+    for(const target of targets.slice(0,10))await link({kind:'ontology_version',parentId:target.key,id:String(target.version)},'references_model');
+   }else if(reference.kind==='feedback'){
     const task=await db.prepare('SELECT id FROM improvement_tasks WHERE signal_id=? AND author_user_id=?').bind(reference.id,user.id).first<{id:string}>();if(task)await link({kind:'task',id:task.id},'proposes');
     if(raw.subject_type==='app'||raw.subject_type==='agent'){try{const target={kind:raw.subject_type,id:str(raw.subject_id)} as ObjectRef;objectRef(target);await link(target,'reports_on');}catch{/* Unverified reporter coordinates are not graph objects. */}}
     const merge=await db.prepare('SELECT target_signal_id AS id FROM improvement_merges WHERE source_signal_id=? AND author_user_id=?').bind(reference.id,user.id).first<{id:string}>();if(merge)await link({kind:'feedback',id:merge.id},'merged_into');
@@ -79,6 +100,9 @@ export function createDataMapApi(deps:Deps){
    }else if(reference.kind==='task')await link({kind:'feedback',id:str(raw.signal_id)},'proposes',true);
    else if(reference.kind.endsWith('_version'))await link({kind:reference.kind==='app_version'?'app':'agent',id:reference.parentId!},'version_of');
    else if(reference.kind==='app'||reference.kind==='agent'){
+    if(reference.kind==='app'&&deps.allowOntology!==false){
+     try{const models=await ontology(user.id).appModels(context,node.ref);if(models.length>10)result.incomplete=true;for(const model of models.slice(0,10))await link({kind:'ontology_model',id:model.key},'sourced_from',true);}catch{result.incomplete=true;}
+    }
     try{
      const payload=await deps.apps(context,`/data-map/${reference.kind==='app'?'apps':'mates'}/${reference.id}/versions`);
      const versions=rows(payload.objects);

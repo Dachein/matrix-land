@@ -2,11 +2,15 @@ import {resolveBoundPortalUser} from '../identity/subjectBindings.ts';
 import { createForumServices } from '../forum/api.ts';
 import { createMateRuntimeServices } from '../mateRuntime/api.ts';
 import { createImprovementsApi } from './service.ts';
+import { createImprovementDeliveriesApi } from './deliveries.ts';
 
 export function createImprovementsServices() {
   const { forumApi } = createForumServices();
   const { matePreviewSessionApi } = createMateRuntimeServices();
-  return { improvementsApi: createImprovementsApi({
+  return { improvementDeliveriesApi: createImprovementDeliveriesApi({
+    resolveCurrentUser: resolveBoundPortalUser,
+    readRun: (context,reference) => matePreviewSessionApi.readFeedbackRun(context,reference)
+  }), improvementsApi: createImprovementsApi({
     resolveCurrentUser: resolveBoundPortalUser,
     async resolveSource(context, reference) {
       if (reference.kind === 'forum_topic') {

@@ -1,6 +1,16 @@
 import { json } from '../http.ts';
 import type { ApiRouteHandler } from '../routeTypes.ts';
 export const dispatchImprovementRoutes: ApiRouteHandler = async (context,services,path) => {
+  const deliveryMatch = /^improvements\/([a-f0-9-]{36})\/deliveries(\/review)?$/.exec(path);
+  if (deliveryMatch) {
+    const api = services.improvementDeliveriesApi;
+    if (!deliveryMatch[2] && context.request.method === 'GET') return json(await api.read(context,deliveryMatch[1]), {headers:{'Cache-Control':'private, no-store'}});
+    if (context.request.method === 'POST') {
+      const result = await api[deliveryMatch[2]?'review':'submit'](context,deliveryMatch[1]);
+      return json(result,{status:result.replayed?200:201,headers:{'Cache-Control':'private, no-store'}});
+    }
+    return undefined;
+  }
   if (path === 'improvements' && context.request.method === 'GET') return json(await services.improvementsApi.list(context), { headers: { 'Cache-Control': 'no-store' } });
   if (path === 'improvements' && context.request.method === 'POST') {
     const result = await services.improvementsApi.create(context);

@@ -8,7 +8,7 @@ import {DEFAULT_MCP_SCOPES,SUPPORTED_MCP_SCOPES} from '../../auth/src/repositori
 import {runtimeWorkspacePassToolPolicy} from './runtimeWorkspacePassTools.ts';
 function fixture(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,status TEXT);INSERT INTO users VALUES('alice','same@test.invalid','active'),('bob','same@test.invalid','active'),('inactive','inactive@test.invalid','disabled');");
- for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql'])sql.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
+ for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql'])sql.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
  const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null;},async all(){return{results:sql.prepare(query).all(...args)};},async run(){return sql.prepare(query).run(...args);}};}};},async batch(statements){sql.exec('BEGIN');try{for(const statement of statements)await statement.run();sql.exec('COMMIT');}catch(error){sql.exec('ROLLBACK');throw error;}}};
  const principal={sub:'alice',scopes:['workspace:improvements:read','workspace:improvements:write'],clientId:'client-one',connectionId:'connection-one',agentType:'codex'};
  const call=(name,args={},p=principal)=>callPublicMcpTool(name,args,{DB:db},p,'request-one');
@@ -27,7 +27,7 @@ test('tools require dedicated scopes; existing scopes and defaults do not acquir
  const {call,principal}=fixture(t);const old={...principal,scopes:DEFAULT_MCP_SCOPES};
  await assert.rejects(()=>call('improvement_submit',feedback,old),{status:403});
  assert.equal((await mcpTools({},old)).some(tool=>tool.name.startsWith('improvement_')),false);
- assert.equal((await mcpTools({},principal)).filter(tool=>tool.name.startsWith('improvement_')).length,4);
+ assert.equal((await mcpTools({},principal)).filter(tool=>tool.name.startsWith('improvement_')).length,5);
  assert.equal(DEFAULT_MCP_SCOPES.includes('workspace:improvements:write'),false);assert.equal(SUPPORTED_MCP_SCOPES.includes('workspace:improvements:write'),true);
  await assert.rejects(()=>call('improvement_read',{action:'list'},{...principal,scopes:['workspace:improvements:write']}),{status:403});
 });
@@ -72,4 +72,31 @@ test('Runtime HTTP feedback requires service authentication and the existing per
  const accepted=await handleWorkspaceMcpWorkerRequest(request({'x-workspace-runtime-approval':'single-use-approved'}),env);assert.equal(accepted.status,200,await accepted.clone().text());
  const report=await accepted.json();assert.equal(report.signal.intakeKind,'runtime');assert.equal(JSON.parse(report.signal.intakeContext).mateId,'mate-one');
  const spoofed=await handleWorkspaceMcpWorkerRequest(request({'x-workspace-runtime-approval':'single-use-approved'},{...feedback,userId:'bob'}),env);assert.equal(spoofed.status,400);
+});
+
+test('Agents submit deliveries and read review history without an approval tool',async t=>{
+ const {call,principal}=fixture(t),signal=(await call('improvement_submit',feedback)).signal;
+ await call('improvement_propose',{id:signal.id,objective:'Correct routing',acceptanceCriteria:'Empty inbox succeeds'});
+ const input={id:signal.id,idempotencyKey:'delivery-0001',baseRevision:0,report:{summary:'Route repaired',checks:[{criterion:'Empty inbox',outcome:'passed',evidence:'Signed proxy regression passes'}],artifacts:[]}};
+ const first=await call('improvement_deliver',input);assert.equal(first.replayed,false);assert.equal((await call('improvement_deliver',input)).replayed,true);
+ const view=await call('improvement_read',{action:'deliveries',id:signal.id});assert.equal(view.state,'submitted');assert.equal(view.delivery.actorKind,'mcp');assert.equal(view.events.length,1);
+ await assert.rejects(()=>call('improvement_deliver',input,{...principal,scopes:['workspace:improvements:read']}),{status:403});
+ await assert.rejects(()=>call('improvement_review',{id:signal.id,decision:'accepted'}));
+ assert.equal(runtimeWorkspacePassToolPolicy('improvement_deliver').writeMode,'always');
+});
+
+test('linked run metadata uses the bound user and short-lived signed Runtime credentials',async t=>{
+ const {call,principal,db}=fixture(t),signal=(await call('improvement_submit',feedback)).signal;
+ await call('improvement_propose',{id:signal.id,objective:'Fix routing',acceptanceCriteria:'Reproduction passes'});
+ const env={DB:db,WORKSPACE_MODULES_JSON:'["mate"]',APPS_ORG_ID:'org-one',MATE_RUNTIME_URL:'https://runtime.invalid',MATE_RUNTIME_JWT_SECRET:'synthetic-runtime-secret-longer-than-32-characters'};
+ const {resolveRuntimePrincipal}=await import('../../mate/src/auth.ts');let calls=0;
+ t.mock.method(globalThis,'fetch',async(url,init)=>{
+  assert.equal(String(url),'https://runtime.invalid/v1/mates/mate-one/tasks/task-one/runs');assert.equal(init.method,'GET');assert.equal(init.redirect,'error');
+  const authenticated=await resolveRuntimePrincipal(new Request(url,init),env);assert.equal(authenticated.userId,'alice');assert.equal(authenticated.orgId,'org-one');assert.deepEqual(authenticated.scopes,['mate:invoke']);
+  const payload=JSON.parse(Buffer.from(init.headers.authorization.split('.')[1],'base64url'));assert.ok(payload.exp-payload.iat<=60);calls++;
+  return Response.json({runs:[{id:'run-one',taskId:'task-one',status:'completed',releaseId:'release-one',secret:'never-return'}]});
+ });
+ const args={id:signal.id,idempotencyKey:'delivery-with-run',baseRevision:0,report:{summary:'Checked',checks:[{criterion:'Reproducer',outcome:'passed',evidence:'Run completed'}],artifacts:[],run:{mateId:'mate-one',taskId:'task-one',runId:'run-one'}}};
+ await callPublicMcpTool('improvement_deliver',args,env,principal);
+ const view=await callPublicMcpTool('improvement_read',{action:'deliveries',id:signal.id},env,principal);assert.equal(view.delivery.run.status,'completed');assert.equal(calls,2);assert.equal(JSON.stringify(view).includes('never-return'),false);
 });

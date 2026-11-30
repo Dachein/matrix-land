@@ -13,7 +13,7 @@ function text(value: unknown, max: number): string {
   }
   return value.trim();
 }
-async function body(request: Request): Promise<Record<string, unknown>> {
+export async function body(request: Request): Promise<Record<string, unknown>> {
   // Bound bytes before JSON parsing, including requests without Content-Length.
   if (!request.headers.get('content-type')?.includes('application/json')) throw new HttpError(415, 'json_required');
   const reader = request.body?.getReader();
@@ -34,7 +34,7 @@ async function body(request: Request): Promise<Record<string, unknown>> {
   if (!result || typeof result !== 'object' || Array.isArray(result)) throw new HttpError(400, 'invalid_improvement_input');
   return result as Record<string, unknown>;
 }
-function requestKey(request: Request) {
+export function requestKey(request: Request) {
   const key = request.headers.get('idempotency-key') ?? '';
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(key)) throw new HttpError(400, 'idempotency_key_required');
   return key;

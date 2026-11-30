@@ -689,3 +689,22 @@ describe("api route dispatcher", () => {
     assert.deepEqual(await jsonBody(response), { error: "not_found", path: "activity-events" });
   });
 });
+
+describe('MatrixLand improvement route wiring', () => {
+  it('dispatches private feedback and task proposals without requiring optional modules', async () => {
+    const id='00000000-0000-4000-8000-000000000001';
+    const calls=[];
+    const services={improvementsApi:{
+      async list() { calls.push('list'); return {signals:[],nextCursor:null}; },
+      async create() { calls.push('create'); return {signal:{id},replayed:false}; },
+      async detail(_context,value) { calls.push(['detail',value]); return {signal:{id:value}}; },
+      async propose(_context,value) { calls.push(['propose',value]); return {task:{id:'task'},replayed:false}; }
+    }};
+    for(const [method,path,status] of [['GET','improvements',200],['POST','improvements',201],['GET',`improvements/${id}`,200],['POST',`improvements/${id}/proposal`,201]]) {
+      const context=makeContext(method,path);context.env.WORKSPACE_MODULES_JSON='[]';
+      const response=await dispatchApiRoute(context,services,path);assert.equal(response.status,status);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+    }
+    assert.deepEqual(calls,['list','create',['detail',id],['propose',id]]);
+  });
+});

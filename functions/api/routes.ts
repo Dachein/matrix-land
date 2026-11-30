@@ -1,3 +1,4 @@
+import { dispatchImprovementRoutes } from "./improvements/routes.ts";
 import { dispatchInstallationRoutes } from "./installation/routes.ts";
 import { portalApiModule, workspaceModulesFromEnv } from "../../src/shared/workspaceModules.ts";
 import { dispatchActivityRoutes } from "./activity/routes.ts";
@@ -31,6 +32,7 @@ export async function dispatchApiRoute(context: PagesContext, services: ApiServi
     dispatchAppsRoutes,
     dispatchCatalogRoutes,
     dispatchActivityRoutes,
+    dispatchImprovementRoutes,
     dispatchJourneyRoutes,
     dispatchLlmGatewayRoutes,
     dispatchReadModelRoutes,

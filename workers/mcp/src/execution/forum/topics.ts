@@ -14,6 +14,7 @@ import {
 import { ensureForumUser, mcpForumActorName } from "./identity.ts";
 import { appendMcpMentionStatements, parseMcpMentionPrefixes, resolveMcpMentionTargets } from "./mentions.ts";
 import { getForumTopic } from "./reads.ts";
+import { appendForumImprovementIntake } from "../../../../../functions/api/improvements/forumIntake.ts";
 
 // Own forum topic mutations, optimistic edit checks and author-scoped idempotency.
 export async function createForumTopic(
@@ -127,6 +128,9 @@ export async function createForumTopic(
     topicTitle: title
   });
 
+  if (principal.scopes.some(scope => scope === 'workspace:improvements:write' || scope === 'workspace:*')) {
+    appendForumImprovementIntake(statements, db, env, {id: topicId, type: topicType, authSubject: principal.sub});
+  }
   try {
     await db.batch(statements);
   } catch (error) {

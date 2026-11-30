@@ -18,8 +18,8 @@ export const dispatchImprovementRoutes: ApiRouteHandler = async (context,service
     if(context.request.method==='POST'&&kind==='requests'&&resource&&action==='run')return json(await api.execute(context,id,resource),{headers});
     return json({error:'method_not_allowed'},{status:405,headers});
   }
-  if(path==='improvements/automatic-intake'){
-    const api=createAutomaticIntakeApi(resolveBoundPortalUser);
+  if(path==='improvements/automatic-intake'||path==='improvements/automatic-intake/forum'){
+    const api=createAutomaticIntakeApi(resolveBoundPortalUser,path.endsWith('/forum')?'forum':'runtime');
     const headers={'Cache-Control':'private, no-store'};
     if(context.request.method==='GET')return json(await api.read(context),{headers});
     if(context.request.method==='POST')return json(await api.update(context),{headers});

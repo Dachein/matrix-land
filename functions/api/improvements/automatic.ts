@@ -7,13 +7,22 @@ import {body,requestKey} from './service.ts';
 import {sourceSnapshot,type ImprovementSourceRef} from './sources.ts';
 
 type PolicyRow={revision:number;enabled:number;locale:'en'|'zh-CN';baseRevision:number;requestKey:string;createdAt:string};
+const policySources={
+ runtime:{table:'improvement_intake_policy_events',module:'mate',unavailable:'improvement_runtime_not_enabled'},
+ forum:{table:'improvement_forum_intake_policy_events',module:'discussions',unavailable:'improvement_forum_not_enabled'}
+} as const;
 const policyFields='revision,enabled,locale,base_revision AS baseRevision,request_key AS requestKey,created_at AS createdAt';
-export async function readAutomaticPolicy(db:D1Database,userId:string){
- const row=await db.prepare(`SELECT ${policyFields} FROM improvement_intake_policy_events WHERE user_id=? ORDER BY revision DESC LIMIT 1`).bind(userId).first<PolicyRow>();
+export async function readAutomaticPolicy(db:D1Database,userId:string,source:keyof typeof policySources='runtime'){
+ const row=await db.prepare(`SELECT ${policyFields} FROM ${policySources[source].table} WHERE user_id=? ORDER BY revision DESC LIMIT 1`).bind(userId).first<PolicyRow>();
  return {revision:row?.revision??0,enabled:row?.enabled===1,locale:row?.locale??'en',enabledSince:row?.enabled===1?row.createdAt:null};
 }
-export function createAutomaticIntakeApi(resolveCurrentUser:(context:PagesContext)=>Promise<{id:string}>){
- const view=async(context:PagesContext,id:string)=>({policy:await readAutomaticPolicy(requireDb(context.env.DB),id),runtimeAvailable:workspaceModulesFromEnv(context.env).includes('mate')});
+export function createAutomaticIntakeApi(resolveCurrentUser:(context:PagesContext)=>Promise<{id:string}>,source:keyof typeof policySources='runtime'){
+ const {table,module,unavailable}=policySources[source];
+ const available=(context:PagesContext)=>workspaceModulesFromEnv(context.env).includes(module);
+ const view=async(context:PagesContext,id:string)=>({
+  policy:await readAutomaticPolicy(requireDb(context.env.DB),id,source),
+  ...(source==='runtime'?{runtimeAvailable:available(context)}:{forumAvailable:available(context)})
+ });
  return {
   async read(context:PagesContext){return view(context,(await resolveCurrentUser(context)).id);},
   async update(context:PagesContext){
@@ -22,12 +31,12 @@ export function createAutomaticIntakeApi(resolveCurrentUser:(context:PagesContex
    const parsed=z.object({enabled:z.boolean(),locale:z.enum(['en','zh-CN']),baseRevision:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER-1),confirmed:z.literal(true)}).strict().safeParse(await body(context.request));
    if(!parsed.success)throw new HttpError(400,'invalid_improvement_intake_policy');
    const input=parsed.data,key=requestKey(context.request);
-   const prior=()=>db.prepare(`SELECT ${policyFields} FROM improvement_intake_policy_events WHERE user_id=? AND request_key=?`).bind(user.id,key).first<PolicyRow>();
+   const prior=()=>db.prepare(`SELECT ${policyFields} FROM ${table} WHERE user_id=? AND request_key=?`).bind(user.id,key).first<PolicyRow>();
    const match=(row:PolicyRow)=>{if(row.enabled!==Number(input.enabled)||row.locale!==input.locale||row.baseRevision!==input.baseRevision)throw new HttpError(409,'idempotency_key_conflict');};
    const existing=await prior();if(existing){match(existing);return {...await view(context,user.id),replayed:true};}
-   if(input.enabled&&!workspaceModulesFromEnv(context.env).includes('mate'))throw new HttpError(409,'improvement_runtime_not_enabled');
-   const result=await db.prepare(`INSERT INTO improvement_intake_policy_events(user_id,revision,enabled,locale,request_key,base_revision,created_at)
-    SELECT ?,?,?,?,?,?,? WHERE COALESCE((SELECT MAX(revision) FROM improvement_intake_policy_events WHERE user_id=?),0)=?
+   if(input.enabled&&!available(context))throw new HttpError(409,unavailable);
+   const result=await db.prepare(`INSERT INTO ${table}(user_id,revision,enabled,locale,request_key,base_revision,created_at)
+    SELECT ?,?,?,?,?,?,? WHERE COALESCE((SELECT MAX(revision) FROM ${table} WHERE user_id=?),0)=?
     AND EXISTS(SELECT 1 FROM users WHERE id=? AND status='active') ON CONFLICT DO NOTHING`)
     .bind(user.id,input.baseRevision+1,Number(input.enabled),input.locale,key,input.baseRevision,new Date().toISOString(),user.id,input.baseRevision,user.id).run();
    const saved=await prior();if(!saved)throw new HttpError(409,'improvement_intake_policy_conflict');match(saved);

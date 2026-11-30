@@ -120,6 +120,12 @@ export function createImprovementsApi(deps: { resolveCurrentUser(context: PagesC
       requireSourceModule(context, reference);
       // Never return a cached snapshot when the source can no longer be read.
       const snapshot = JSON.parse(source.snapshot) as Awaited<ReturnType<typeof sourceSnapshot>> & {projection?:string};
+      if (snapshot.projection==='live_forum_topic' && reference.kind==='forum_topic') {
+        const topic = await db.prepare("SELECT id FROM forum_topics WHERE id=? AND author_user_id=? AND is_anonymous=0 AND status='open'")
+          .bind(reference.topicId,user.id).first();
+        if (!topic) throw new HttpError(404,'improvement_source_unavailable');
+        return {reference,snapshot:await sourceSnapshot(await deps.resolveSource(context,reference)),capturedAt:source.createdAt,changed:false,live:true};
+      }
       const resolved = await deps.resolveSource(context, reference);
       const current = await sourceSnapshot(snapshot.projection==='failed_run_metadata'&&reference.kind==='agent_run'
         ? failedRunSource(reference,JSON.parse(resolved.content)) : resolved);

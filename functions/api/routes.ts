@@ -1,4 +1,5 @@
 import {dispatchOntologyRoutes} from "./ontology/routes.ts";
+import {dispatchAdminPluginRoutes} from "./adminPlugins/routes.ts";
 import {dispatchDataMapRoutes} from "./dataMap/routes.ts";
 import { dispatchImprovementRoutes } from "./improvements/routes.ts";
 import { dispatchInstallationRoutes } from "./installation/routes.ts";
@@ -30,6 +31,7 @@ export async function dispatchApiRoute(context: PagesContext, services: ApiServi
   const routeGroups: ApiRouteHandler[] = [
     dispatchAuthRoutes,
     dispatchInstallationRoutes,
+    dispatchAdminPluginRoutes,
     dispatchBackupRoutes,
     dispatchAppsRoutes,
     dispatchCatalogRoutes,

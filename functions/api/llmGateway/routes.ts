@@ -1,3 +1,4 @@
+import {dispatchLiteLlmAdmin} from "../../../packages/admin-litellm/src/plugin.ts";
 import type { ApiRouteHandler } from "../routeTypes.ts";
 
 export const dispatchLlmGatewayRoutes: ApiRouteHandler = async (context, services, path) => {
@@ -71,44 +72,10 @@ export const dispatchLlmGatewayRoutes: ApiRouteHandler = async (context, service
     return await services.llmGatewayAccessApi.rotateAccessToken(context, rotateMatch[1]);
   }
 
-  if (context.request.method === "GET" && path === "llm-gateway/admin/allocations") {
-    return await services.llmGatewayAdminAllocationsApi.getAdminAllocations(context);
-  }
-
-  if (context.request.method === "POST" && path === "llm-gateway/admin/allocations/user-limits") {
-    return await services.llmGatewayAdminAllocationsApi.upsertAdminUserLimit(context);
-  }
-
-  const adminTokenMatch = path.match(/^llm-gateway\/admin\/tokens\/([^/]+)$/);
-  if (context.request.method === "PATCH" && adminTokenMatch?.[1]) {
-    return await services.llmGatewayAdminAllocationsApi.updateAdminToken(context, decodeURIComponent(adminTokenMatch[1]));
-  }
-
-  if (context.request.method === "DELETE" && adminTokenMatch?.[1]) {
-    return await services.llmGatewayAdminAllocationsApi.deleteAdminToken(context, decodeURIComponent(adminTokenMatch[1]));
-  }
-
-  const adminTokenSuspendMatch = path.match(/^llm-gateway\/admin\/tokens\/([^/]+)\/suspend$/);
-  if (context.request.method === "POST" && adminTokenSuspendMatch?.[1]) {
-    return await services.llmGatewayAdminAllocationsApi.suspendAdminToken(context, decodeURIComponent(adminTokenSuspendMatch[1]));
-  }
-
-  const adminTokenActivateMatch = path.match(/^llm-gateway\/admin\/tokens\/([^/]+)\/activate$/);
-  if (context.request.method === "POST" && adminTokenActivateMatch?.[1]) {
-    return await services.llmGatewayAdminAllocationsApi.activateAdminToken(context, decodeURIComponent(adminTokenActivateMatch[1]));
-  }
-
-  if (context.request.method === "GET" && path === "llm-gateway/admin/usage") {
-    return await services.llmGatewayAdminUsageApi.getAdminUsage(context);
-  }
-
-  if (context.request.method === "POST" && path === "llm-gateway/admin/usage/export-link") {
-    return await services.llmGatewayAdminUsageApi.createUsageExportLink(context);
-  }
-
-  if (context.request.method === "GET" && path === "llm-gateway/admin/usage/export") {
-    return await services.llmGatewayAdminUsageApi.downloadUsageExport(context);
-  }
+  if(path.startsWith("llm-gateway/admin/"))return dispatchLiteLlmAdmin(context,{
+    allocations:services.llmGatewayAdminAllocationsApi,
+    usage:services.llmGatewayAdminUsageApi
+  },path.slice("llm-gateway/admin/".length));
 
   return undefined;
 };

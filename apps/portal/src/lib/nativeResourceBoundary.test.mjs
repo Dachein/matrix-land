@@ -69,6 +69,7 @@ describe("Portal native resource boundaries", () => {
       join(sourceRoot, "components", "admin", "PortalAdminGatewayDialogs.tsx"),
       join(sourceRoot, "components", "admin", "PortalAdminGatewayPanels.tsx"),
       join(sourceRoot, "admin", "gateway", "api.ts"),
+      join(repositoryRoot, "packages", "admin-litellm", "src", "client.ts"),
       join(sourceRoot, "admin", "gateway", "usePortalAdminGateway.ts")
     ];
     const combined = (await Promise.all(files.map((file) => readFile(file, "utf8")))).join("\n");

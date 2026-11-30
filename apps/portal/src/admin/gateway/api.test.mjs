@@ -44,8 +44,8 @@ describe("Admin Gateway API contract", () => {
     assert.equal(data.allocations.source.provider, "litellm");
     assert.equal(data.usage.source.provider, "litellm");
     assert.deepEqual(calls, [
-      "/api/llm-gateway/admin/allocations",
-      "/api/llm-gateway/admin/usage?from=2026-07-01&to=2026-07-12&groupBy=model"
+      "/api/admin/plugins/litellm/v1/allocations",
+      "/api/admin/plugins/litellm/v1/usage?from=2026-07-01&to=2026-07-12&groupBy=model"
     ]);
   });
 
@@ -75,8 +75,8 @@ describe("Admin Gateway API contract", () => {
     await loadAdminGatewayUsage({ fetcher, from: "2026-07-01", to: "2026-07-12", groupBy: "token" });
 
     assert.deepEqual(calls, [
-      "/api/llm-gateway/admin/allocations",
-      "/api/llm-gateway/admin/usage?from=2026-07-01&to=2026-07-12&groupBy=token"
+      "/api/admin/plugins/litellm/v1/allocations",
+      "/api/admin/plugins/litellm/v1/usage?from=2026-07-01&to=2026-07-12&groupBy=token"
     ]);
   });
 
@@ -96,7 +96,7 @@ describe("Admin Gateway API contract", () => {
       allowedModels: "gpt-5.5\ngpt-5.4"
     }, fetcher);
 
-    assert.equal(calls[0].input, "/api/llm-gateway/admin/tokens/hash%2F1");
+    assert.equal(calls[0].input, "/api/admin/plugins/litellm/v1/tokens/hash%2F1");
     assert.equal(calls[0].init.method, "PATCH");
     assert.deepEqual(JSON.parse(calls[0].init.body), {
       name: "Production",

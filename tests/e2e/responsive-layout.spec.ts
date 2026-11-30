@@ -377,10 +377,10 @@ for (const [locale,width] of [['en',1360],['zh-CN',320]] as const) {
         delivery:selected?{id:deliveryId,report:{summary:deliveryTitle,checks:[{criterion:'Inbox renders',outcome:'passed',evidence:'Verified by reviewer'}],artifacts:[]},createdAt:observedAt,actorKind:'portal',run:null,runAvailable:true}:null,
         events:[],nextBefore:null} satisfies DeliveryView});
     });
-    await page.route(/\/api\/improvements\/[^/]+\/verifications(?:\?.*)?$/,route=>route.fulfill({json:{enabled:false,readOnly:false,currentSuite:null,suites:[],candidates:[],requests:[],suiteBefore:null,candidateBefore:null,requestBefore:null} satisfies VerificationPanel}));
+    await page.route(/\/api\/improvements\/[^/]+\/verifications(?:\?.*)?$/,route=>route.fulfill({json:{enabled:false,readOnly:false,currentSuite:null,suites:[],candidates:[],requests:[],suiteBefore:null,candidateBefore:null,before:null} satisfies VerificationPanel}));
     await page.route(`**/api/improvements/${signalId}/verifications/requests/${requestId}`,route=>route.fulfill({json:{requestId,state:'passed',finishedAt:observedAt,expiresAt:observedAt,
       candidate:{id:id('8'),sha256:candidateSha256},suite:{id:suiteId,revision:1,sha256:'a'.repeat(64)},
-      result:{outcome:'passed',checks:[{caseId:'inbox',criterion:'Inbox renders',passed:true,reason:'matched',actualStatus:200,actualJson:{ok:true}}]}} satisfies VerificationReceipt}));
+      result:{runnerVersion:'worker-json/v1',outcome:'passed',checks:[{caseId:'inbox',criterion:'Inbox renders',passed:true,reason:'matched',actualStatus:200,actualJson:{ok:true}}]}} satisfies VerificationReceipt}));
 
     await page.goto('/data-map?'+new URLSearchParams({ref:release.ref}));
     const graph=page.locator('.data-map-graph');

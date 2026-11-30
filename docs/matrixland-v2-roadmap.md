@@ -667,3 +667,15 @@ Core `0015_admin_plugin_registration.sql` 与 Auth `0004_entra_plugin_registrati
 2026-11-30，[PR #30](https://github.com/Dachein/matrix-land/pull/30) 在提交 `72d10ed844e33eaf64594bb3974352013ccf1e06` 的 [push](https://github.com/Dachein/matrix-land/actions/runs/46401850455) 和 [pull request](https://github.com/Dachein/matrix-land/actions/runs/46401900119) 检查通过后合入。CI 的 2,543 项测试、类型检查、构建及部署产物核验通过。
 
 试用工作台已部署 `71cb2f284f095c8ca39c7010b18063562e663b00`。105 项线上核验通过，包含两张表的安装字段和约束、旧宿主启停保护、匿名安装管理请求返回 401 和现行 Portal 资源比对。生产插件记录为 0。独立部署和真实提供方端到端验收继续推进。
+
+## C2 从改进事项读取 Agent 协作证据
+
+Workspace MCP 4.11 支持按两步查找一次协作。先用 `improvement_read` 的 `executions` 动作及私有事项 ID 查询执行历史，再将已准入记录的 `mateId` 和 `runtimeTaskId` 作为 `mate_call` 的 `collaboration` 动作参数。执行历史最多返回 20 条，提供下一页游标，只读工作台的登记信息。它需要改进事项读权限，协作详情需要 Apps 读权限或其写权限。
+
+协作详情从正式 Runtime 路由按当前用户读取。协调者和执行者分别通过当前访问检查，可见节点包含固定发布版本、任务状态、摘要和执行计数。结果标记为不可信证据，供用户和 Agent 汇总审阅。读取不开始任务或消耗模型预算。修复了此前 Runtime HTTP 路由未匹配协作地址的问题，工作台与 MCP 现在共用同一处理逻辑。
+
+148 项专项测试通过。真实 Runtime HTTP 处理器、签名、SQLite 和确定性模型响应验证了委派结果、从任一授权端查找、跨用户和跨组织拒绝、撤权隐藏、拒绝重定向和限制响应大小。改进记录的测试验证私有归属、分页和读取过程中不联系 Runtime。
+
+2026-11-30，[PR #31](https://github.com/Dachein/matrix-land/pull/31) 在提交 `c99c3331333af393e5d1e67823e3104e62bc61f2` 的 [push](https://github.com/Dachein/matrix-land/actions/runs/46403333406) 和 [pull request](https://github.com/Dachein/matrix-land/actions/runs/46403376266) 检查通过后合入。CI 的 2,553 项测试、类型检查、构建和部署产物检查通过。
+
+试用环境的 MCP 和 Portal 随版本 `f765c4bf98039ab1148d14a5285f7967782eba6e` 发布。首次健康检查遇到网络错误，从该步骤续跑后通过。108 项线上核验通过，其中两个新 MCP 动作匿名调用均返回 401，手册页面资源与发布构建一致。试用环境尚未启用 Mate Runtime 与 Models，真实 OAuth Agent 连接和真实模型协作仍待端到端验收。

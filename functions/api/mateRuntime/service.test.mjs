@@ -396,3 +396,32 @@ describe("Portal Mate Preview session boot", () => {
     );
   });
 });
+
+describe('improvement feedback runtime source reader', () => {
+  const ref = { mateId, taskId: 'task-one', runId: 'run-one' };
+  it('uses only a server-held short-lived live user token and returns an allowlist of run fields', async () => {
+    const calls=[];
+    const { api, runtimeClaims }=harness({fetch:async(url,init)=>{
+      calls.push({url:String(url),init});
+      return Response.json({runs:[{id:'run-one',taskId:'task-one',status:'failed',errorCode:'tool_timeout',releaseId,secret:'omit-me',context:{token:'omit-me'}}]});
+    }});
+    const run=await api.readFeedbackRun(context({}),ref);
+    assert.equal(run.status,'failed');assert.equal(JSON.stringify(run).includes('omit-me'),false);
+    assert.equal(calls.length,1);assert.equal(calls[0].init.method,'GET');assert.equal(calls[0].init.redirect,'error');assert.ok(calls[0].init.signal);
+    assert.equal(calls[0].url,`https://runtime.example.com/v1/mates/${mateId}/tasks/task-one/runs`);
+    assert.equal(runtimeClaims[0].sub,'user-owner-1');assert.equal(runtimeClaims[0].runtime_mode,'live');assert.equal(runtimeClaims[0].mate_id,mateId);assert.equal(runtimeClaims[0].exp-runtimeClaims[0].iat,60);
+  });
+  it('does not expose missing, forbidden, malformed or oversized run data',async()=>{
+    for (const response of [new Response('',{status:403}),new Response('',{status:404}),Response.json({runs:[{id:'run-one',taskId:'other'}]})]) {
+      const {api}=harness({fetch:async()=>response});await assert.rejects(()=>api.readFeedbackRun(context({}),ref),{status:404});
+    }
+    for (const response of [new Response('invalid'),new Response('x'.repeat(262145)),new Response('',{status:401})]) {
+      const {api}=harness({fetch:async()=>response});await assert.rejects(()=>api.readFeedbackRun(context({}),ref),{status:502});
+    }
+  });
+  it('rejects coordinate injection and disabled runtime before contacting a service',async()=>{
+    const {api}=harness({fetch:async()=>assert.fail('must not fetch')});
+    await assert.rejects(()=>api.readFeedbackRun(context({}),{...ref,taskId:'../other'}),{status:400});
+    await assert.rejects(()=>api.readFeedbackRun(context({}, {MATE_PREVIEW_HOST_ENABLED:'false'}),ref),{status:404});
+  });
+});

@@ -19,3 +19,19 @@ test('detail and cursor values are encoded and abort signals are forwarded',asyn
  await improvementsClient.list('id&other=1',controller.signal);await improvementsClient.detail('id/other',controller.signal);
  assert.equal(calls[0].url,'/api/improvements?before=id%26other%3D1');assert.equal(calls[1].url,'/api/improvements/id%2Fother');assert.equal(calls[1].signal,controller.signal);
 });
+
+test('forum source input accepts workspace links and rejects external or unrelated URLs', async()=>{
+ const {topicIdFromInput}=await import('./api.ts');const origin='https://portal.test';
+ assert.equal(topicIdFromInput('https://portal.test/discussions/topic-one?from=home',origin),'topic-one');
+ assert.equal(topicIdFromInput('/discussions/topic-one',origin),'topic-one');
+ assert.equal(topicIdFromInput(' topic-one ',origin),'topic-one');
+ for(const input of ['https://other.test/discussions/topic-one','//other.test/discussions/topic-one','/admin/topic-one','javascript:alert(1)'])assert.equal(topicIdFromInput(input,origin),'');
+});
+test('source API uses scoped endpoints and forwards cancellation without accepting remote URLs',async t=>{
+ const {improvementSourcesClient}=await import('./api.ts');const original=globalThis.fetch;t.after(()=>globalThis.fetch=original);const calls=[];
+ globalThis.fetch=async(url,init)=>{calls.push({url,...init});return Response.json({});};
+ const reference={kind:'forum_topic',topicId:'topic-one'};const controller=new AbortController();
+ await improvementSourcesClient.attach('report/one',reference);await improvementSourcesClient.read('report/one','source?two',controller.signal);
+ assert.equal(calls[0].url,'/api/improvements/report%2Fone/sources');assert.deepEqual(JSON.parse(calls[0].body),reference);
+ assert.equal(calls[1].url,'/api/improvements/report%2Fone/sources/source%3Ftwo');assert.equal(calls[1].signal,controller.signal);
+});

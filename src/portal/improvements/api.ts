@@ -1,7 +1,7 @@
 export type ImprovementInput = { title: string; description: string; subjectType: 'workspace' | 'app' | 'knowledge' | 'agent'; subjectId: string };
 export type ImprovementSignal = ImprovementInput & { id: string; status: 'received' | 'proposed'; createdAt: string };
 export type ImprovementTask = { id: string; objective: string; acceptanceCriteria: string; status: 'draft'; createdAt?: string };
-export type ImprovementDetail = { signal: ImprovementSignal; task: ImprovementTask | null; events: { kind: 'signal.received' | 'task.proposed'; createdAt: string }[] };
+export type ImprovementDetail = { signal: ImprovementSignal; task: ImprovementTask | null; sources: ImprovementSource[]; events: { id: string; kind: 'signal.received' | 'task.proposed' | 'source.attached'; createdAt: string }[] };
 export class ImprovementError extends Error {
   readonly status: number;
   constructor(status: number) {
@@ -20,3 +20,24 @@ export const improvementsClient = {
   create: (input: ImprovementInput, key: string) => request<{ signal: ImprovementSignal; replayed: boolean }>('', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(input) }),
   propose: (id: string, input: { objective: string; acceptanceCriteria: string }) => request<{ task: ImprovementTask; replayed: boolean }>(`/${encodeURIComponent(id)}/proposal`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
 };
+
+export type ImprovementSourceReference =
+  | { kind: 'forum_topic'; topicId: string }
+  | { kind: 'agent_run'; mateId: string; taskId: string; runId: string };
+export type ImprovementSource = { id: string; kind: ImprovementSourceReference['kind']; reference: ImprovementSourceReference; createdAt: string };
+export type ImprovementSourceSnapshot = { reference: ImprovementSourceReference; snapshot: { title: string; content: string; truncated: boolean; sha256: string }; capturedAt: string; changed: boolean };
+export const improvementSourcesClient = {
+  attach: (id: string, reference: ImprovementSourceReference) => request<{ source: ImprovementSource; replayed: boolean }>(`/${encodeURIComponent(id)}/sources`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(reference) }),
+  read: (id: string, sourceId: string, signal?: AbortSignal) => request<ImprovementSourceSnapshot>(`/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}`, { signal })
+};
+
+export function topicIdFromInput(value: string, origin: string): string {
+  const trimmed = value.trim();
+  if (/^[A-Za-z0-9][A-Za-z0-9_-]{0,179}$/.test(trimmed)) return trimmed;
+  try {
+    const url = new URL(trimmed, origin);
+    if (url.origin !== origin) return '';
+    const match = /^\/discussions\/([A-Za-z0-9][A-Za-z0-9_-]{0,179})\/?$/.exec(url.pathname);
+    return match?.[1] ?? '';
+  } catch { return ''; }
+}

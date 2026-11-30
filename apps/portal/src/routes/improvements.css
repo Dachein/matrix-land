@@ -18,3 +18,7 @@
 .improvement-history li { padding: 8px 0; }
 .improvement-history time { display: block; margin-top: 4px; color: var(--portal-muted); font-size: 12px; }
 @media (max-width: 860px) { .portal-improvements { padding: 20px 16px; } .improvements-layout { grid-template-columns: 1fr; gap: 24px; } .improvements-content { padding-inline-start: 0; padding-top: 24px; border-inline-start: 0; border-top: 1px solid var(--portal-line); } }
+.improvement-source-card { margin: 16px 0; padding: 16px; background: var(--portal-paper-soft); border-bottom: 1px solid var(--portal-line); }
+.improvement-source-card time { color: var(--portal-muted); font-size: 12px; }
+.improvement-source-snapshot { margin-top: 16px; }
+.improvement-sources > form { margin-top: 24px; }

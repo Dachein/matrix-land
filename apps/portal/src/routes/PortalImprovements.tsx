@@ -7,6 +7,7 @@ import { PageHeading } from '../../../../src/portal/components/PageHeading';
 import { useI18n } from '../../../../src/portal/i18n';
 import { improvementsClient as api, ImprovementError, type ImprovementDetail, type ImprovementInput, type ImprovementSignal } from '../../../../src/portal/improvements/api';
 import './improvements.css';
+import { ImprovementSources } from './ImprovementSources';
 
 function useErrorMessage() {
   const { t } = useI18n();
@@ -122,7 +123,8 @@ function ImprovementDetails({ id, onProposed }: { id: string; onProposed(): void
         <FormField label={t('improve.criteria')} description={t('improve.criteriaHint')} required><TextArea rows={3} maxLength={4000} value={criteria} disabled={busy} onChange={e => setCriteria(e.target.value)} /></FormField>
         <Button type="submit" variant="primary" isLoading={busy} disabled={loading || !objective.trim() || !criteria.trim()}>{t('improve.propose')}</Button>
       </form>}
-      <section><h3>{t('improve.history')}</h3><ol className="improvement-history">{detail.events.map(event => <li key={event.kind}><strong>{t(event.kind === 'task.proposed' ? 'improve.event.proposed' : 'improve.event.received')}</strong><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString(locale)}</time></li>)}</ol></section>
+      <ImprovementSources signalId={id} sources={detail.sources} onAttached={() => setRevision(value => value + 1)} />
+      <section><h3>{t('improve.history')}</h3><ol className="improvement-history">{detail.events.map(event => <li key={event.id}><strong>{t(event.kind === 'task.proposed' ? 'improve.event.proposed' : event.kind === 'source.attached' ? 'improve.event.source' : 'improve.event.received')}</strong><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString(locale)}</time></li>)}</ol></section>
     </article>}
   </>;
 }

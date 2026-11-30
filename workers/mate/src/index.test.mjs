@@ -9,7 +9,7 @@ import { mateChatInstanceName } from "./chatAddress.ts";
 import { handleMateRuntimeRequest } from "./index.ts";
 import { createConversationTools } from "./conversationAgent.ts";
 import { MateTaskRunner } from "./taskRunner.ts";
-import { cancelQueuedTask, concludeTask, startTask } from "./storage.ts";
+import { createTask, cancelQueuedTask, concludeTask, startTask } from "./storage.ts";
 import { callPublicMcpTool } from "../../mcp/src/tools.ts";
 import { defaultTaskExecutionLimits } from "../../../src/shared/taskExecution.ts";
 import { TaskExecutionBudget } from "./taskExecutionBudget.ts";
@@ -1290,6 +1290,20 @@ describe("shared Mate Runtime", () => {
       `/v1/mates/knowledge-mate/tasks/${task.id}/runs`
     ), bindings);
     assert.deepEqual((await runs.json()).runs, []);
+  });
+
+  it('rejects public foreground and background execution of delegated tasks',async()=>{
+    const bindings=env();const principal={callerKind:'user',userId:'user-a',orgId:'org-1',scopes:['mate:invoke']};
+    const definition=bindings.definition;
+    const parent=await createTask(bindings.RUNTIME_DB,definition,principal,'live',{channel:'mate_call',instruction:'Coordinate',executionLimits:defaultTaskExecutionLimits},{internalToolTask:true});
+    const started=await startTask(bindings.RUNTIME_DB,definition.mate.id,principal,'live',parent.id,definition.release.id);
+    const child=await createTask(bindings.RUNTIME_DB,definition,{...principal,callerKind:'mate'},'live',{channel:'mate_call',instruction:'Worker',executionLimits:defaultTaskExecutionLimits},
+      {internalToolTask:true,delegation:{mateId:definition.mate.id,taskId:parent.id,runId:started.run.id,deadline:new Date(Date.now()+60000).toISOString(),maxChildren:1}});
+    for(const background of [false,true]){
+      const response=await handleMateRuntimeRequest(request(`/v1/mates/${definition.mate.id}/tasks/${child.id}/run`,{method:'POST',body:{background}}),bindings);
+      assert.equal(response.status,403);assert.equal((await response.json()).error,'task_delegation_runtime_only');
+    }
+    assert.equal(bindings.modelCalls.length,0);
   });
 
   it("enforces model request and output limits before another provider call", async () => {

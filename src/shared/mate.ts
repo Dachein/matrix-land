@@ -244,6 +244,7 @@ export type WorkspaceAgentRuntimeManifest = {
   eligibilityPolicy: Record<string, unknown>;
   preferenceSchema: Record<string, unknown>;
   taskPolicy: {
+    delegation?: import('./mateDelegation.ts').MateDelegationPolicy;
     approvals: {
       revalidateDelegation: true;
       singleUse: true;

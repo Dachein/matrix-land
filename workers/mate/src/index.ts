@@ -373,7 +373,10 @@ function assertAnyBuiltInCapability(definition: Awaited<ReturnType<typeof loadRu
   }
 }
 
-function assertTaskCanRunThroughPublicRoute(task: { channel: string; instruction: string }) {
+function assertTaskCanRunThroughPublicRoute(task: { channel: string; instruction: string; context?: unknown }) {
+  if (task.context && typeof task.context==='object' && 'delegation' in task.context) {
+    throw new RuntimeHttpError(403,'task_delegation_runtime_only');
+  }
   if (task.channel === "sdk" && task.instruction.startsWith("agent-do-message:")) {
     throw new RuntimeHttpError(409, "mate_chat_task_agent_owned");
   }

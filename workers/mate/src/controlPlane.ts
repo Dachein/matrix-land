@@ -1,4 +1,5 @@
 import { missingConfiguration } from "../../../src/shared/requiredConfiguration.ts";
+import {mateDelegationPolicySchema} from '../../../src/shared/mateDelegation.ts';
 import { isMateAllResourceScope, type WorkspaceAgentRuntimeManifest } from "../../../src/shared/mate.ts";
 import { validFolderEditBindings } from "../../../src/shared/mateFolderEditing.ts";
 import { isMateMcpCapacity } from "../../../src/shared/mateMcpCapacity.ts";
@@ -140,6 +141,10 @@ function validateRuntimeDefinition(value: unknown): RuntimeDefinition {
   const resources = object(manifest.resources);
   const invocationPolicy = object(manifest.invocationPolicy);
   const taskPolicy = object(manifest.taskPolicy);
+  if (taskPolicy.delegation!==undefined) {
+    const delegation=mateDelegationPolicySchema.safeParse(taskPolicy.delegation);
+    if (!delegation.success || delegation.data.targets.some(target=>target.mateId===mate.id)) throw invalidRuntimeDefinition('runtime_delegation_policy_invalid');
+  }
   const approvals = object(taskPolicy.approvals);
 
   const mateId = requiredId(mate.id);

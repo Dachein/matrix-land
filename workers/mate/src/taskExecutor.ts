@@ -8,6 +8,7 @@ import { createRoleConversationAgent } from "./conversationAgent.ts";
 import { workThreadConversation } from "./workThreads.ts";
 import { concludeTask, readTask, startTask } from "./storage.ts";
 import { executionLimits, TaskExecutionBudget } from "./taskExecutionBudget.ts";
+import { readDelegationOrigin } from './delegationScope.ts';
 import { executeForumPostTask, isForumPostOperation } from "./forumPostExecutor.ts";
 import { executeKnowledgeMaintenanceTask, isKnowledgeMaintenanceOperation } from "./knowledgeMaintenanceExecutor.ts";
 import { RuntimeHttpError, type RuntimeDefinition, type RuntimeEnv, type RuntimeMode, type RuntimePrincipal } from "./types.ts";
@@ -19,8 +20,17 @@ export async function executeConfiguredTask(
   principal: RuntimePrincipal,
   mode: RuntimeMode,
   taskId: string,
-  input: Record<string, unknown> = {}
+  input: Record<string, unknown> = {},
+  options: {abortSignal?: AbortSignal} = {}
 ) {
+  const origin = await readDelegationOrigin(env.RUNTIME_DB,{mateId:definition.mate.id,userId:principal.userId,mode,taskId});
+  if (origin) {
+    if (principal.callerKind!=='mate' || mode!=='live') throw new RuntimeHttpError(403,'task_delegation_runtime_only');
+    const parent=await readTask(env.RUNTIME_DB,origin.mateId,principal,mode,origin.taskId);
+    if (parent.status!=='running' || parent.activeRunId!==origin.runId || Date.now()>=Date.parse(origin.deadline))
+      throw new RuntimeHttpError(409,'task_delegation_parent_inactive');
+  }
+  options.abortSignal?.throwIfAborted();
   if (input.operation !== undefined) {
     const task = await readTask(env.RUNTIME_DB,definition.mate.id,principal,mode,taskId);
     if (task.execution) throw new RuntimeHttpError(400,'task_limited_operation_forbidden');
@@ -50,7 +60,11 @@ export async function executeConfiguredTask(
   const limits = executionLimits((task.context as Record<string,unknown>)?.executionLimits);
   const budget = limits ? new TaskExecutionBudget(env.RUNTIME_DB,
     {mateId:definition.mate.id,userId:principal.userId,mode,taskId},task.activeRunId!,limits) : undefined;
-  const abortSignal = AbortSignal.timeout(limits ? limits.timeoutSeconds * 1000 : task.channel === "email" ? 600_000 : 180_000);
+  const timeout = limits ? limits.timeoutSeconds * 1000 : task.channel === "email" ? 600_000 : 180_000;
+  const abortSignal = AbortSignal.any([
+    AbortSignal.timeout(origin ? Math.max(0,Math.min(timeout,Date.parse(origin.deadline)-Date.now())) : timeout),
+    ...(options.abortSignal?[options.abortSignal]:[])
+  ]);
   try {
     return await withinExecutionDeadline(abortSignal,async () => {
     const instruction = String(task.instruction);
@@ -80,7 +94,7 @@ export async function executeConfiguredTask(
     const toolResults = steps.flatMap((step) => step.toolResults);
     const failedTools = toolResults.filter((result) => {
       const output = result.output as Record<string, any> | undefined;
-      return output?.task?.status === "failed";
+      return output?.task?.status === "failed" || result.toolName==='mate_delegate' && output?.task?.status!=='completed';
     });
     const failures = [...steps.flatMap((step) => step.content.filter((part) => part.type === "tool-error")), ...failedTools];
     const pendingApprovals = taskPendingApprovals(steps);
@@ -110,7 +124,11 @@ export async function executeConfiguredTask(
 function taskPendingApprovals(steps:StepResult<ToolSet>[]) {
   return steps.flatMap(step=>step.toolResults.flatMap(result=>{
     const output=result.output as Record<string,any>|undefined;
-    return output?.approval?.status==='pending'?[{approvalId:output.approval.id,taskId:output.task?.id}]:[];
+    if (output?.approval?.status==='pending') return [{approvalId:output.approval.id,taskId:output.task?.id}];
+    if (result.toolName==='mate_delegate' && Array.isArray(output?.task?.conclusion?.pendingApprovals)) {
+      return output.task.conclusion.pendingApprovals.map((approval:Record<string,unknown>)=>({...approval,mateId:output.mateId}));
+    }
+    return [];
   }));
 }
 

@@ -10,15 +10,16 @@ test('native workerd serializes admission and D1 atomically resolves start versu
     stdin: { contents: `
       import { admitTask,cancelTaskAdmission } from './workers/mate/src/taskAdmission.ts';
       import {TaskExecutionBudget} from './workers/mate/src/taskExecutionBudget.ts';
-      import { cancelQueuedTask, startTask } from './workers/mate/src/storage.ts';
+      import { createTask, cancelQueuedTask, startTask } from './workers/mate/src/storage.ts';
       export { MateTaskRunner } from './workers/mate/src/taskRunner.ts';
       // Test-only transport. Production authentication is covered separately by
       // the signed MCP -> real Runtime integration in index.test.mjs.
       export default { async fetch(request, env) {
-        const {definition, input, taskId, mode = 'live'} = await request.json();
+        const {definition, input, taskId, mode = 'live', options} = await request.json();
         const principal = {userId:'workerd-user',orgId:'org-1',callerKind:'user',scopes:['mate:invoke']};
         try {
           const path = new URL(request.url).pathname;
+          if (path === '/delegate') return Response.json({task:await createTask(env.RUNTIME_DB,definition,{...principal,callerKind:'mate'},mode,input,options)});
           if (path === '/cancel-admission') return Response.json(await cancelTaskAdmission(env,definition,principal,mode,input,request.headers.get('Idempotency-Key')));
           if (path === '/tool') {await new TaskExecutionBudget(env.RUNTIME_DB,{mateId:definition.mate.id,userId:principal.userId,mode,taskId},input.runId,input.limits).admit('tool');return Response.json({admitted:true});}
           if (path === '/start') return Response.json(await startTask(env.RUNTIME_DB,definition.mate.id,principal,mode,taskId,definition.release.id));
@@ -83,6 +84,31 @@ test('native workerd serializes admission and D1 atomically resolves start versu
     const claims=await Promise.all(Array.from({length:6},()=>send('/tool',{limits,runId:startedTask.run.id},null,limited.id)));
     assert.deepEqual(claims.map(value=>value.status).sort(),[200,200,409,409,409,409]);
     assert.equal((await db.prepare("SELECT count(*) n FROM mate_task_events WHERE task_id=? AND type='mate.task.tool_admitted'").bind(limited.id).first()).n,2);
+    // Cross-Agent admissions must share a single child ceiling and budget,
+    // even when different isolates arrive at D1 concurrently.
+    const coordinator=(await (await send('/admit',bounded,'native-delegation')).json()).task;
+    const rootRun=(await (await send('/start',null,null,coordinator.id)).json()).run;
+    const childDefinition={mate:{id:'native-worker'},release:{id:'worker-release',manifest}};
+    const before=(await db.prepare('SELECT count(*) n FROM mate_sessions').first()).n;
+    const children=await Promise.all(Array.from({length:6},(_,i)=>mf.dispatchFetch('https://runtime.test/delegate',{
+      method:'POST',body:JSON.stringify({definition:childDefinition,input:bounded,options:{internalToolTask:true,idempotencyId:'child-'+i,requestDigest:'digest-'+i,
+        delegation:{mateId:definition.mate.id,taskId:coordinator.id,runId:rootRun.id,deadline:new Date(Date.now()+60000).toISOString(),maxChildren:2}}})
+    })));
+    assert.equal(children.filter(response=>response.status===200).length,2);
+    assert.equal((await db.prepare('SELECT count(*) n FROM mate_sessions').first()).n,before+2,'failed admissions roll back sessions');
+    const participants=[{definition,taskId:coordinator.id,runId:rootRun.id}];
+    for(const response of children.filter(response=>response.status===200)){
+      const child=(await response.json()).task;
+      const started=await mf.dispatchFetch('https://runtime.test/start',{method:'POST',body:JSON.stringify({definition:childDefinition,taskId:child.id})});
+      assert.equal(started.status,200,await started.clone().text());
+      participants.push({definition:childDefinition,taskId:child.id,runId:(await started.json()).run.id});
+    }
+    const sharedClaims=await Promise.all(Array.from({length:9},(_,i)=>{
+      const p=participants[i%participants.length];
+      return mf.dispatchFetch('https://runtime.test/tool',{method:'POST',body:JSON.stringify({definition:p.definition,taskId:p.taskId,input:{limits,runId:p.runId}})});
+    }));
+    assert.equal(sharedClaims.filter(response=>response.status===200).length,2,'parent and all workers share two calls');
+    assert.equal(sharedClaims.filter(response=>response.status===409).length,7);
     assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
   } finally { await mf.dispose(); }
 });

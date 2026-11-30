@@ -1,3 +1,4 @@
+import {updateOntologyType} from '../../../../src/portal/ontology/editor';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {ontologyDefinitionSchema,type OntologyDefinition,type OntologyField} from '../../../../src/shared/ontology';
 import {ontologyClient,OntologyError} from '../../../../src/portal/ontology/api';
@@ -16,7 +17,7 @@ export function OntologyEditor({modelKey,baseVersion,definition,onSaved,onCancel
  const attempt=useRef({fingerprint:'',key:''});
  useEffect(()=>{const controller=new AbortController();setApps(undefined);setAppError(false);void dataMapClient.list('app',after,controller.signal).then(value=>{if(!controller.signal.aborted)setApps(value);}).catch(()=>{if(!controller.signal.aborted)setAppError(true);});return()=>controller.abort();},[after]);
  const change=(value:Partial<OntologyDefinition>)=>setDraft(d=>({...d,...value}));
- const typeChange=(i:number,value:Partial<OntologyDefinition['types'][number]>)=>change({types:draft.types.map((v,n)=>n===i?{...v,...value}:v)});
+ const typeChange=(i:number,value:Partial<OntologyDefinition['types'][number]>)=>setDraft(current=>updateOntologyType(current,i,value));
  async function save(e:FormEvent){e.preventDefault();const parsed=ontologyDefinitionSchema.safeParse(draft);if(!parsed.success){setError(t('ontology.invalid')+' '+parsed.error.issues.map(i=>i.path.join('.')).slice(0,4).join(', '));return;}
   setBusy(true);setError('');const fingerprint=JSON.stringify({key,baseVersion,definition:parsed.data,note});if(attempt.current.fingerprint!==fingerprint)attempt.current={fingerprint,key:crypto.randomUUID()};
   try{await ontologyClient.publish(key,baseVersion,parsed.data,note,attempt.current.key);onSaved(key);}catch(e){setError(t(e instanceof OntologyError&&e.status===409?'ontology.conflict':'ontology.failed'));}finally{setBusy(false);}

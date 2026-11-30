@@ -11,23 +11,25 @@ import './dataMap.css';
 
 export function PortalDataMap(){
  const{t,locale}=useI18n();
+ const[parent,setParent]=useState<string>();
  const[kind,setKind]=useState('feedback'),[page,setPage]=useState<MapPage>(),[selected,setSelected]=useState<string>(),[detail,setDetail]=useState<MapDetail>();
  const[loading,setLoading]=useState(false),[detailLoading,setDetailLoading]=useState(false),[error,setError]=useState<unknown>(),[detailError,setDetailError]=useState<unknown>();
  const[after,setAfter]=useState<string>(),[revision,setRevision]=useState(0),[input,setInput]=useState(''),[inputError,setInputError]=useState(false);
  const epoch=useRef(0);
  const message=(value:unknown)=>t(value instanceof DataMapError&&value.status===401?'map.error.auth':value instanceof DataMapError&&value.status===404?'map.error.missing':'map.error.general');
- useEffect(()=>{const controller=new AbortController();const version=++epoch.current;setLoading(true);setError(undefined);setPage(undefined);void api.list(kind,after,controller.signal).then(data=>{if(version===epoch.current)setPage(data);}).catch(e=>{if(!controller.signal.aborted)setError(e);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[kind,after,revision]);
+ useEffect(()=>{const controller=new AbortController();const version=++epoch.current;setLoading(true);setError(undefined);setPage(undefined);void api.list(kind,after,controller.signal,parent).then(data=>{if(version===epoch.current)setPage(data);}).catch(e=>{if(!controller.signal.aborted)setError(e);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[kind,after,revision,parent]);
  useEffect(()=>{setDetail(undefined);setDetailError(undefined);setDetailLoading(false);if(!selected)return;const controller=new AbortController();setDetailLoading(true);void api.detail(selected,controller.signal).then(data=>{if(!controller.signal.aborted)setDetail(data);}).catch(e=>{if(!controller.signal.aborted)setDetailError(e);}).finally(()=>{if(!controller.signal.aborted)setDetailLoading(false);});return()=>controller.abort();},[selected,revision]);
  function openReference(event:FormEvent){event.preventDefault();try{parseObjectRef(input.trim());setInputError(false);setSelected(input.trim());setRevision(v=>v+1);}catch{setInputError(true);}}
  return <section className="portal-data-map" aria-labelledby="data-map-title">
-  <PageHeading id="data-map-title" title={t('map.title')} eyebrow={t('map.eyebrow')} subtitle={t('map.subtitle')} actions={<Button onClick={()=>setRevision(v=>v+1)}>{t('map.refresh')}</Button>}/>
+  <PageHeading id="data-map-title" title={t('map.title')} eyebrow={t('map.eyebrow')} subtitle={t('map.subtitle')} actions={<Button onClick={()=>{setAfter(undefined);setRevision(v=>v+1);}}>{t('map.refresh')}</Button>}/>
   <p className="data-map-scope">{t('map.scope')}</p>
   <div className="data-map-layout">
    <aside>
-    <FormField label={t('map.type')}><SelectInput value={kind} onChange={e=>{setKind(e.target.value);setAfter(undefined);setSelected(undefined);}}>{(['feedback','task','app','agent'] as const).map(value=><option key={value} value={value}>{t(`map.kind.${value}`)}</option>)}</SelectInput></FormField>
+    <FormField label={t('map.type')}><SelectInput value={kind} onChange={e=>{setKind(e.target.value);setParent(undefined);setAfter(undefined);setSelected(undefined);}}>{(['feedback','task','app','agent'] as const).map(value=><option key={value} value={value}>{t(`map.kind.${value}`)}</option>)}{parent&&<option value={kind}>{t(kind==='app_version'?'map.kind.app_version':'map.kind.agent_version')}</option>}</SelectInput></FormField>
+    {parent&&<p className="data-map-scope"><code>{parent}</code></p>}
     {loading&&<p role="status">{t('map.loading')}</p>}
     {error!==undefined&&<FeedbackNotice tone="error">{message(error)}</FeedbackNotice>}
-    {page&&<><p className="data-map-scope">{t('map.pageCount',{count:page.objects.length})}</p><ul className="data-map-list">{page.objects.map(item=><li key={item.ref}><button type="button" className="data-map-row" aria-pressed={selected===item.ref} onClick={()=>setSelected(item.ref)}><strong>{item.title}</strong><span>{t(`map.kind.${item.kind}`)}</span></button></li>)}</ul>{page.objects.length===0&&<p>{t('map.empty')}</p>}<div className="data-map-actions">{after&&<Button onClick={()=>setAfter(undefined)}>{t('map.firstPage')}</Button>}{page.nextCursor&&<Button onClick={()=>setAfter(page.nextCursor!)}>{t('map.nextPage')}</Button>}</div></>}
+    {page&&<><p className="data-map-scope">{t('map.pageCount',{count:page.objects.length})}</p><ul className="data-map-list">{page.objects.map(item=><li key={item.ref}><button type="button" className="data-map-row" aria-pressed={selected===item.ref} onClick={()=>setSelected(item.ref)}><strong>{item.title}</strong><span>{t(`map.kind.${item.kind}`)}</span></button></li>)}</ul>{page.objects.length===0&&<p>{t(page.nextCursor?'map.continuePage':'map.empty')}</p>}<div className="data-map-actions">{after&&<Button onClick={()=>setAfter(undefined)}>{t('map.firstPage')}</Button>}{page.nextCursor&&<Button onClick={()=>setAfter(page.nextCursor!)}>{t('map.nextPage')}</Button>}</div></>}
     <form className="data-map-reference" onSubmit={openReference}><FormField label={t('map.openRef')}><TextInput value={input} onChange={e=>setInput(e.target.value)} placeholder="ml:v1:app:…" maxLength={600}/></FormField><Button type="submit">{t('map.open')}</Button>{inputError&&<p role="alert">{t('map.invalidRef')}</p>}</form>
    </aside>
    <div className="data-map-detail" aria-live="polite">
@@ -38,6 +40,7 @@ export function PortalDataMap(){
      <h2>{detail.object.title}</h2>
      <details className="data-map-provenance"><summary>{t('map.provenance')}</summary><dl><dt>{t('map.type')}</dt><dd>{t(`map.kind.${detail.object.kind}`)}</dd><dt>{t('map.reference')}</dt><dd><code>{detail.object.ref}</code></dd><dt>{t('map.source')}</dt><dd>{t(`map.source.${detail.object.source}`)}</dd><dt>{t('map.status')}</dt><dd>{detail.object.status||'—'}</dd><dt>{t('map.observed')}</dt><dd>{new Date(detail.object.observedAt).toLocaleString(locale)}</dd></dl></details>
      {detail.incomplete&&<FeedbackNotice tone="warning">{t('map.incomplete')}</FeedbackNotice>}
+     {(detail.object.kind==='app'||detail.object.kind==='agent')&&<Button onClick={()=>{setParent(detail.object.ref);setKind(detail.object.kind==='app'?'app_version':'agent_version');setAfter(undefined);setSelected(undefined);}}>{t('map.browseVersions')}</Button>}
      <h3>{t('map.relations')}</h3>
      {detail.edges.length>0?<>
       <svg className="data-map-graph" viewBox={`0 0 720 ${Math.max(140,detail.neighbors.slice(0,6).length*90)}`} role="group" aria-label={t('map.graphDescription')}>

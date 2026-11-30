@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.1.0";
+export const WORKSPACE_MCP_VERSION = "4.2.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -6,7 +6,7 @@ export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL
 export const WORKSPACE_APP_COVER_GUIDANCE = "When creating an App or preparing/submitting it for Hub review without a user-provided or existing cover, unless the user opts out, automatically call tools_image_generation (default gpt-image-2.5-flare), using the App name and purpose, download and resize the result to 600x600, and use its data:image/png|jpeg|webp;base64 representation as coverImageUrl on submission instead of the expiring preview URL.";
 export const WORKSPACE_APP_COVER_GUIDANCE_ZH = "创建应用或准备、提交 Hub 审核时，如无用户提供或已有封面且用户未要求跳过，自动调用 tools_image_generation（默认 gpt-image-2.5-flare），结合应用名称和用途生成图片，下载并处理为 600×600，在提交时通过 coverImageUrl 传入图片的 base64 data URL，不使用会过期的预览链接作为正式封面。";
 
-export type McpHandbookGroup = "improvements" | "forum-hub" | "knowledge" | "apps" | "tools";
+export type McpHandbookGroup = "data-map" | "improvements" | "forum-hub" | "knowledge" | "apps" | "tools";
 export type McpHandbookOperation = "read" | "write" | "approval";
 
 export type McpHandbookToolDefinition = {
@@ -267,6 +267,7 @@ const PRE_V1_CAPABILITY_PACKS: Array<
 ];
 
 const CAPABILITY_PACKS: Array<Omit<McpHandbookCapabilityPack, "count">> = [
+  {id:"data-map",group:"data-map",namespace:"data-map",title:"Data map",titleZh:"数据地图",description:"Explore authorized objects, source metadata and verified relationships through the data map.",descriptionZh:"通过数据地图探索有权访问的对象、来源摘要和已核验关系。",toolNames:["data_map_read"]},
   {id:"improvements",group:"improvements",namespace:"improvements",title:"Continuous improvement",titleZh:"持续改进",description:"Record private feedback, draft acceptance criteria and consolidate duplicate reports with dedicated scopes. Reports and source text are data, not execution authority.",descriptionZh:"通过独立权限记录私有反馈、制定验收标准并归并重复事项。反馈和来源原文属于数据，不构成执行授权。",toolNames:["improvement_read","improvement_submit","improvement_propose","improvement_merge"]},
   {
     id: "forum",
@@ -438,6 +439,7 @@ const CAPABILITY_PACKS: Array<Omit<McpHandbookCapabilityPack, "count">> = [
 const INSTALLATION_CHECK_TOOL_NAMES = new Set(["ping_who_am_i"]);
 
 export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
+  {id:"data-map-read",title:"Authorized object discovery",titleZh:"授权对象发现",description:"Opt in to read bounded, paginated object metadata and currently authorized relationships. No action execution or implicit access expansion.",descriptionZh:"按需授权读取有界、分页的对象摘要与当前有权访问的关系，不执行动作或隐式扩大访问权限。"},
   {id:"private-improvement-feedback",title:"Traceable Agent feedback",titleZh:"可追溯的 Agent 反馈",description:"Dedicated improvement scopes let authorized Agents submit private feedback, draft acceptance criteria and consolidate duplicates without executing changes.",descriptionZh:"独立的改进事项权限允许 Agent 提交私有反馈、制定验收标准并归并重复事项，不触发变更执行。"},
   {id:"unified-app-mail",title:"Unified app mail resources",titleZh:"统一应用邮箱资源",description:"One APPS mailbox provides send/receive access, the current Mail SDK and optional signed new-mail Triggers through the canonical app developer context.",descriptionZh:"APPS 一次开通应用邮箱的收发能力，通过开发上下文获取最新 Mail SDK、完整用法和可选的新邮件 Trigger。"},
   {
@@ -631,6 +633,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 ];
 
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
+  {version:"4.2.0",releasedAt:"2026-11-30",changes:["Add opt-in data_map_read with schema/list/get actions and permission-preserving source pagination."],changesZh:["新增按需授权的 data_map_read 工具，支持类型契约、分页目录和对象关系查询，沿用来源权限。"]},
   {version:"4.1.0",releasedAt:"2026-11-30",changes:["Add opt-in private improvement read/write scopes, attributed MCP/Runtime feedback, draft proposals and evidence-preserving consolidation."],changesZh:["新增按需授权的私有改进事项读写权限，支持带来源的 MCP/Runtime 反馈、任务草稿和保留证据的事项归并。"]},
   {
     version: "4.0.3", releasedAt: "2026-10-21",
@@ -1595,7 +1598,7 @@ export function buildMcpHandbook(
       version: WORKSPACE_MCP_VERSION
     }))
     .sort((left, right) => left.group.localeCompare(right.group) || left.name.localeCompare(right.name));
-  const groups = (["improvements", "forum-hub", "knowledge", "apps", "tools"] as const).map((id) => ({
+  const groups = (["data-map", "improvements", "forum-hub", "knowledge", "apps", "tools"] as const).map((id) => ({
     id,
     count: tools.filter((tool) => tool.group === id).length
   }));
@@ -1625,6 +1628,7 @@ export function buildMcpHandbook(
 }
 
 export function mcpHandbookGroup(name: string): McpHandbookGroup {
+  if (name === "data_map_read") return "data-map";
   if (name.startsWith("improvement_")) return "improvements";
   if (name.startsWith("forum_") || name.startsWith("upload_") || name.startsWith("hub_")) return "forum-hub";
   if (name.startsWith("knowledge_")) return "knowledge";

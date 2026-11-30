@@ -22,13 +22,14 @@ describe("MCP Handbook view model", () => {
 
   it("keeps the merged Forum & Hub and standalone AI tools modules in order", () => {
     assert.deepEqual(MCP_HANDBOOK_MODULES.map((module) => module.id), [
+      "data-map",
       "improvements",
       "forum-hub",
       "knowledge",
       "apps",
       "tools"
     ]);
-    assert.equal(new Set(MCP_HANDBOOK_MODULES.map((module) => module.id)).size, 5);
+    assert.equal(new Set(MCP_HANDBOOK_MODULES.map((module) => module.id)).size, 6);
   });
 
   it("provides primary and secondary copy in both supported locales", () => {

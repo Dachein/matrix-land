@@ -3,6 +3,7 @@ export const SUPPORTED_AGENTS = ["workbuddy", "claude-code", "codex", "cursor"] 
 export type SupportedAgent = typeof SUPPORTED_AGENTS[number];
 
 export interface Env {
+  WORKSPACE_MODULES_JSON?: string;
   PLATFORM_BRAND_JSON?: string;
   AI?: Ai;
   DB: D1Database;

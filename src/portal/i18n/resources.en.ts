@@ -1,6 +1,10 @@
 import type { TranslationResource } from "./resources";
 
 export const en: TranslationResource = {
+  "map.browseVersions": "Browse all versions",
+  "map.continuePage": "No accessible objects on this page. Continue to the next page.",
+  "mcp.handbook.group.data-map": "Data map",
+  "mcp.handbook.groupSummary.data-map": "Explore authorized objects, source metadata and verified relationships through the data map.",
   "map.provenance": "Source and reference",
   "map.title": "Data map",
   "map.eyebrow": "OBJECTS AND RELATIONSHIPS",

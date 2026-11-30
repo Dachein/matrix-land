@@ -28,6 +28,24 @@ export type WorkspaceAppMcpTool = {
   inputSchema: Record<string, unknown>;
 };
 
+/** Opt-in datasets use a fixed read protocol. Apps remain responsible for
+ * current role, row and field authorization on every source request. */
+export type WorkspaceAppDatasetField = {
+  key: string;
+  label: string;
+  type: 'string' | 'number' | 'boolean' | 'date' | 'enum' | 'string[]';
+  required: boolean;
+  values?: string[];
+};
+export type WorkspaceAppDataset = {
+  key: string;
+  label: string;
+  keyField: string;
+  fields: WorkspaceAppDatasetField[];
+  listTool: string;
+  getTool: string;
+};
+
 export type WorkspaceAppMcpManifest = {
   schemaVersion: typeof WORKSPACE_APP_MCP_SCHEMA_VERSION;
   appId: string;
@@ -47,6 +65,7 @@ export type WorkspaceAppMcpManifest = {
     roles: WorkspaceAppMcpRole[];
   };
   tools: WorkspaceAppMcpTool[];
+  datasets?: WorkspaceAppDataset[];
 };
 
 export type WorkspaceAppMcpManifestExpectations = {
@@ -133,7 +152,48 @@ export function parseWorkspaceAppMcpManifest(
       roles,
     },
     tools,
+    ...(record.datasets !== undefined ? {datasets: parseDatasets(record.datasets,tools)} : {}),
   };
+}
+
+function parseDatasets(value:unknown,tools:WorkspaceAppMcpTool[]):WorkspaceAppDataset[] {
+  const dataKey=(value:unknown)=>{
+    const key=boundedText(value,'app_dataset_key_invalid',64);
+    if(!/^[a-z][a-z0-9_]*$/.test(key)||['__proto__','constructor','prototype'].includes(key))fail('app_dataset_key_invalid');
+    return key;
+  };
+  const datasets=boundedArray(value,'app_datasets_invalid',1,12).map(item=>{
+    const data=object(item,'app_dataset_invalid');
+    const fields=boundedArray(data.fields,'app_dataset_fields_invalid',1,30).map(item=>{
+      const field=object(item,'app_dataset_field_invalid');
+      if(!['string','number','boolean','date','enum','string[]'].includes(String(field.type))||typeof field.required!=='boolean')fail('app_dataset_field_invalid');
+      const values=field.type==='enum'?boundedArray(field.values,'app_dataset_enum_invalid',1,50).map(value=>boundedText(value,'app_dataset_enum_invalid',160)):undefined;
+      if(values)unique(values,'app_dataset_enum_duplicate');
+      else if(field.values!==undefined)fail('app_dataset_enum_invalid');
+      return {key:dataKey(field.key),label:boundedText(field.label,'app_dataset_label_invalid',160),type:field.type as WorkspaceAppDatasetField['type'],required:field.required as boolean,...(values?{values}:{})};
+    });
+    unique(fields.map(f=>f.key),'app_dataset_field_duplicate');
+    const keyField=dataKey(data.keyField),primary=fields.find(f=>f.key===keyField);
+    if(!primary||primary.type!=='string'||!primary.required)fail('app_dataset_primary_key_invalid');
+    const listTool=toolName(data.listTool),getTool=toolName(data.getTool);
+    if(listTool===getTool)fail('app_dataset_tools_invalid');
+    for(const [name,list] of [[listTool,true],[getTool,false]] as const){
+      const tool=tools.find(t=>t.name===name);
+      if(!tool||tool.method!=='GET'||!tool.readOnly||tool.riskLevel!=='low'||tool.requiresConfirmation||!tool.requiredScopes.length)fail('app_dataset_read_tool_required');
+      const schema=tool.inputSchema,props=object(schema.properties,'app_dataset_tool_input_invalid');
+      const names=list?['after','limit']:['id'];
+      if(schema.additionalProperties!==false||Object.keys(props).some(key=>!names.includes(key)))fail('app_dataset_tool_input_invalid');
+      const required=schema.required===undefined?[]:boundedArray(schema.required,'app_dataset_tool_input_invalid',0,1);
+      if(required.some(key=>key!==(list?'limit':'id'))||(!list&&!required.includes('id')))fail('app_dataset_tool_input_invalid');
+      const text=object(props[list?'after':'id'],'app_dataset_tool_input_invalid');
+      if(text.type!=='string'||typeof text.maxLength!=='number'||text.maxLength<1||text.maxLength>(list?1000:256))fail('app_dataset_tool_input_invalid');
+      if(list){const limit=object(props.limit,'app_dataset_tool_input_invalid');if(limit.type!=='integer'||limit.minimum!==1||limit.maximum!==50)fail('app_dataset_tool_input_invalid');}
+    }
+    return {key:dataKey(data.key),label:boundedText(data.label,'app_dataset_label_invalid',160),keyField,fields,listTool,getTool};
+  });
+  unique(datasets.map(d=>d.key),'app_dataset_duplicate');
+  unique(datasets.flatMap(d=>[d.listTool,d.getTool]),'app_dataset_tool_duplicate');
+  return datasets;
 }
 
 /**

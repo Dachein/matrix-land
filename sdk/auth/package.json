@@ -1,6 +1,6 @@
 {
   "name": "@frontier-workspace/auth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Official Workspace App Session, organization directory, Resource API, and App MCP RBAC SDK for Cloudflare Workers and Pages Functions.",
   "type": "module",
   "files": [
@@ -27,6 +27,10 @@
     "./directory": {
       "types": "./dist/directory.d.ts",
       "import": "./dist/directory.js"
+    },
+    "./datasets": {
+      "types": "./dist/datasets.d.ts",
+      "import": "./dist/datasets.js"
     }
   },
   "scripts": {

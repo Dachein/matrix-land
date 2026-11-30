@@ -8,6 +8,7 @@ import {Button} from '../../../../src/portal/components/Button';
 import {FormField,TextInput,TextArea,SelectInput} from '../../../../src/portal/components/FormField';
 import {FeedbackNotice} from '../../../../src/portal/components/FeedbackNotice';
 import {useI18n} from '../../../../src/portal/i18n';
+import {OntologySourceEditor} from './OntologySourceEditor';
 type Props={modelKey:string;baseVersion:number;definition?:OntologyDefinition;onSaved(key:string):void;onCancel():void};
 export function OntologyEditor({modelKey,baseVersion,definition,onSaved,onCancel}:Props){
  const{t}=useI18n();
@@ -20,15 +21,16 @@ export function OntologyEditor({modelKey,baseVersion,definition,onSaved,onCancel
  const typeChange=(i:number,value:Partial<OntologyDefinition['types'][number]>)=>setDraft(current=>updateOntologyType(current,i,value));
  async function save(e:FormEvent){e.preventDefault();const parsed=ontologyDefinitionSchema.safeParse(draft);if(!parsed.success){setError(t('ontology.invalid')+' '+parsed.error.issues.map(i=>i.path.join('.')).slice(0,4).join(', '));return;}
   setBusy(true);setError('');const fingerprint=JSON.stringify({key,baseVersion,definition:parsed.data,note});if(attempt.current.fingerprint!==fingerprint)attempt.current={fingerprint,key:crypto.randomUUID()};
-  try{await ontologyClient.publish(key,baseVersion,parsed.data,note,attempt.current.key);onSaved(key);}catch(e){setError(t(e instanceof OntologyError&&e.status===409?'ontology.conflict':'ontology.failed'));}finally{setBusy(false);}
+  try{await ontologyClient.publish(key,baseVersion,parsed.data,note,attempt.current.key);onSaved(key);}catch(e){setError(t(e instanceof OntologyError&&e.code==='ontology_mapping_incompatible'?'ontology.data.mappingError':e instanceof OntologyError&&e.code==='ontology_source_version_changed'?'ontology.data.versionError':e instanceof OntologyError&&e.status===409?'ontology.conflict':'ontology.failed'));}finally{setBusy(false);}
  }
  return <form className="ontology-editor" onSubmit={save}>
   <h2>{t(baseVersion?'ontology.newRevision':'ontology.create')}</h2><p className="data-map-scope">{t('ontology.publishHelp')}</p>
   <fieldset disabled={busy}>
    <div className="ontology-fields"><FormField label={t('ontology.key')}><TextInput value={key} onChange={e=>setKey(e.target.value)} pattern="[a-z][a-z0-9_]{0,63}" maxLength={64} required readOnly={Boolean(baseVersion)}/></FormField><FormField label={t('ontology.name')}><TextInput value={draft.label} onChange={e=>change({label:e.target.value})} maxLength={160} required/></FormField></div>
    <FormField label={t('ontology.description')}><TextArea value={draft.description} onChange={e=>change({description:e.target.value})} maxLength={2000}/></FormField>
-   <FormField label={t('ontology.sourceApp')}><SelectInput value={draft.sourceAppRef} disabled={Boolean(baseVersion)} onChange={e=>change({sourceAppRef:e.target.value})} required><option value="">{t('ontology.chooseApp')}</option>{draft.sourceAppRef&&!apps?.objects.some(a=>a.ref===draft.sourceAppRef)&&<option value={draft.sourceAppRef}>{draft.sourceAppRef}</option>}{apps?.objects.map(a=><option key={a.ref} value={a.ref}>{a.title}</option>)}</SelectInput></FormField>
+   <FormField label={t('ontology.sourceApp')}><SelectInput value={draft.sourceAppRef} disabled={Boolean(baseVersion)} onChange={e=>change({sourceAppRef:e.target.value,sourceBinding:undefined})} required><option value="">{t('ontology.chooseApp')}</option>{draft.sourceAppRef&&!apps?.objects.some(a=>a.ref===draft.sourceAppRef)&&<option value={draft.sourceAppRef}>{draft.sourceAppRef}</option>}{apps?.objects.map(a=><option key={a.ref} value={a.ref}>{a.title}</option>)}</SelectInput></FormField>
    {!baseVersion&&<div className="data-map-actions">{after&&<Button onClick={()=>setAfter(undefined)}>{t('map.firstPage')}</Button>}{apps?.nextCursor&&<Button onClick={()=>setAfter(apps.nextCursor!)}>{t('map.nextPage')}</Button>}{appError&&<FeedbackNotice tone="error">{t('ontology.failed')}</FeedbackNotice>}</div>}
+   {draft.sourceAppRef&&<OntologySourceEditor key={draft.sourceAppRef} draft={draft} onChange={change}/>}
    <h3>{t('ontology.types')}</h3>
    {draft.types.map((type,i)=><section className="ontology-contract" key={i}>
     <div className="ontology-fields"><FormField label={t('ontology.typeKey')}><TextInput value={type.key} onChange={e=>typeChange(i,{key:e.target.value})} required/></FormField><FormField label={t('ontology.name')}><TextInput value={type.label} onChange={e=>typeChange(i,{label:e.target.value})} required/></FormField><FormField label={t('ontology.dataset')}><TextInput value={type.dataset} onChange={e=>typeChange(i,{dataset:e.target.value})} required/></FormField><FormField label={t('ontology.keyProperty')}><SelectInput value={type.keyProperty} onChange={e=>typeChange(i,{keyProperty:e.target.value})}>{type.properties.map((p,n)=><option key={n} value={p.key}>{p.key}</option>)}</SelectInput></FormField></div>

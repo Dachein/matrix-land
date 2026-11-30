@@ -89,6 +89,12 @@ export class WorkspaceMcpAuthorization {
   }
 
   private async resolveContext(request: Request, scopes: string[] = []) {
+    if(this.manifest.authorization.resourceTokenHeader==='x-workspace-resource-token'){
+      const headers=new Headers(request.headers),token=headers.get('x-workspace-resource-token');
+      headers.delete('authorization');
+      if(token)headers.set('authorization',`Bearer ${token}`);
+      request=new Request(request,{headers});
+    }
     const principal = await this.auth.requireAccess(request, {
       audience: this.manifest.audience,
       resourceId: this.manifest.resourceId,

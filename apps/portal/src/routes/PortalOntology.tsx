@@ -7,6 +7,7 @@ import {FormField,SelectInput,TextArea} from '../../../../src/portal/components/
 import {FeedbackNotice} from '../../../../src/portal/components/FeedbackNotice';
 import {useI18n} from '../../../../src/portal/i18n';
 import {OntologyEditor} from './OntologyEditor';
+import {OntologyRecords} from './OntologyRecords';
 import './ontology.css';
 export function PortalOntology(){
  const{t,locale}=useI18n();const[page,setPage]=useState<OntologyPage>(),[detail,setDetail]=useState<OntologyDetail>(),[key,setKey]=useState<string>(),[version,setVersion]=useState<number>(),[before,setBefore]=useState<number>(),[after,setAfter]=useState<string>(),[refresh,setRefresh]=useState(0),[loading,setLoading]=useState(false),[detailLoading,setDetailLoading]=useState(false),[error,setError]=useState(''),[detailError,setDetailError]=useState(''),[editing,setEditing]=useState<'new'|'revision'>();
@@ -27,7 +28,8 @@ export function PortalOntology(){
      <h3>{t('ontology.types')}</h3>{definition.types.map(type=><section className="ontology-contract" key={type.key}><h4>{type.label}</h4><p className="data-map-scope">{type.key} · {t('ontology.dataset')}: {type.dataset} · {t('ontology.keyProperty')}: {type.keyProperty}</p><div className="ontology-table-wrap"><table><thead><tr><th>{t('ontology.field')}</th><th>{t('ontology.fieldType')}</th><th>{t('ontology.sourceField')}</th><th>{t('ontology.required')}</th></tr></thead><tbody>{type.properties.map(p=><tr key={p.key}><td>{p.label}<br/><code>{p.key}</code></td><td>{t(`ontology.value.${p.type}`)}{p.values&&<small>{p.values.join(', ')}</small>}</td><td>{p.sourceField}</td><td>{t(p.required?'ontology.yes':'ontology.no')}</td></tr>)}</tbody></table></div></section>)}
      <h3>{t('ontology.relations')}</h3>{definition.relations.length?definition.relations.map(r=><p key={r.key}><strong>{r.label}</strong> · {r.fromType}.{r.fromProperty} → {r.toType} · {t(r.cardinality==='many'?'ontology.many':'ontology.one')}</p>):<p>{t('ontology.none')}</p>}
      <h3>{t('ontology.actions')}</h3><p className="data-map-scope">{t('ontology.unbound')}</p>{definition.actions.map(a=><details className="ontology-contract" key={a.key}><summary>{a.label} · {a.targetType} · {t(a.effect==='write'?'ontology.write':'ontology.read')}</summary><p>{t('ontology.inputs')}: {a.inputs.length?a.inputs.map(f=>`${f.key} (${t(`ontology.value.${f.type}`)}${f.required?' *':''})`).join(', '):t('ontology.none')}</p></details>)}
-     <RecordValidator key={key+':'+detail.revision.version} detail={detail}/>
+     <OntologyRecords key={'records:'+key+':'+detail.revision.version} detail={detail}/>
+     <RecordValidator key={'validator:'+key+':'+detail.revision.version} detail={detail}/>
      <h3>{t('ontology.history')}</h3><ul className="data-map-list">{detail.history.map(h=><li key={h.version}><button className="data-map-row" aria-pressed={h.version===detail.revision.version} onClick={()=>setVersion(h.version)}><strong>{t('ontology.version',{version:h.version})}</strong><span>{h.changeNote}</span><span>{new Date(h.createdAt).toLocaleString(locale)}</span></button></li>)}</ul><div className="data-map-actions">{before&&<Button onClick={()=>setBefore(undefined)}>{t('ontology.latestHistory')}</Button>}{detail.historyBefore&&<Button onClick={()=>setBefore(detail.historyBefore!)}>{t('ontology.older')}</Button>}</div>
     </>}
    </div>

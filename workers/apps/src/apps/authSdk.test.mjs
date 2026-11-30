@@ -225,8 +225,9 @@ describe("Auth SDK handoff", () => {
     assert.equal(handoff.schemaVersion, "workspace.apps.auth-sdk-handoff.v5");
     assert.equal(handoff.contractVersion, "app-session-v1");
     assert.equal(handoff.package.name, "@frontier-workspace/auth");
-    assert.equal(handoff.package.version, "0.1.0");
-    assert.equal(handoff.package.packageUrl, "https://apps.example.invalid/sdk/workspace-auth/v0.1.0.tgz");
+    const sdkVersion = JSON.parse(readFileSync(new URL("../../../../sdk/auth/package.json", import.meta.url), "utf8")).version;
+    assert.equal(handoff.package.version, sdkVersion);
+    assert.equal(handoff.package.packageUrl, `https://apps.example.invalid/sdk/workspace-auth/v${sdkVersion}.tgz`);
     assert.ok(handoff.package.sizeBytes > 23059);
     assert.match(handoff.example, /new URL\("\/auth\/workspace\/start", url\.origin\)/);
     assert.match(handoff.example, /startUrl\.searchParams\.set\("return_to", request\.url\)/);

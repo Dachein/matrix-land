@@ -7,14 +7,17 @@ import {dispatchOntologyRoutes} from './routes.ts';
 import {HttpError} from '../http.ts';
 import {ontologyDefinitionSchema,validateOntologyRecord} from '../../../src/shared/ontology.ts';
 import {decodeOntologyCursor,encodeOntologyCursor} from './cursor.ts';
+import {decodeRecordCursor,encodeRecordCursor} from './recordCursor.ts';
+import {createOntologySourceClient} from './sourceApp.ts';
+import {datasetFixture} from '../../../sdk/auth/datasets.fixture.mjs';
 const definition=()=>({schemaVersion:1,label:'Customer orders',description:'Business contract',sourceAppRef:'ml:v1:app:crm',types:[{key:'customer',label:'Customer',dataset:'customers',keyProperty:'id',properties:[{key:'id',label:'ID',sourceField:'customer_id',type:'string',required:true},{key:'name',label:'Name',sourceField:'name',type:'string',required:true},{key:'state',label:'State',sourceField:'state',type:'enum',required:false,values:['active','closed']}]},{key:'order',label:'Order',dataset:'orders',keyProperty:'id',properties:[{key:'id',label:'ID',sourceField:'id',type:'string',required:true},{key:'customer_id',label:'Customer',sourceField:'customer_id',type:'string',required:true},{key:'amount',label:'Amount',sourceField:'total',type:'number',required:true}]}],relations:[{key:'customer',label:'Customer',fromType:'order',fromProperty:'customer_id',toType:'customer',cardinality:'one'}],actions:[{key:'refund',label:'Request refund',targetType:'order',effect:'write',approval:'required',execution:'unbound',inputs:[{key:'reason',label:'Reason',type:'string',required:true}]}]});
-function fixture(t){
+function fixture(t,records){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY);INSERT INTO users VALUES('alice'),('bob');");sql.exec(readFileSync(new URL('../../../schemas/core/0007_ontology_contracts.sql',import.meta.url),'utf8'));
  let fail=false;const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null},async all(){return{results:sql.prepare(query).all(...args)}},exec(){return sql.prepare(query).run(...args)}}}}},async batch(statements){sql.exec('BEGIN');try{for(const s of statements)s.exec();if(fail)throw Error('injected');sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
  const env={DB:db,APPS_JWT_SECRET:'synthetic-cursor-material-at-least-32-characters',WORKSPACE_MODULES_JSON:'["studio"]'};
  const ctx=(input,options={})=>({env:{...env,...options.env},request:new Request('https://portal.test/api/ontology'+(options.query??''),input?{method:'POST',headers:{'content-type':'application/json','idempotency-key':options.requestKey??'request-0001'},body:JSON.stringify(input)}:{}),user:options.user===null?null:{id:options.user??'alice',role:options.role??'admin'}});
  let allowed=true,unavailable=false;const calls=[];
- const api=createOntologyApi({resolveCurrentUser:async c=>{if(!c.user)throw new HttpError(401,'not_authenticated');return c.user},resolveSource:async(c,ref)=>{calls.push(ref);if(unavailable)throw new HttpError(502,'source_unavailable');if(!allowed||c.user.id!=='alice'||ref==='ml:v1:app:hidden')throw new HttpError(404,'hidden');return{};}});
+ const api=createOntologyApi({records,resolveCurrentUser:async c=>{if(!c.user)throw new HttpError(401,'not_authenticated');return c.user},resolveSource:async(c,ref)=>{calls.push(ref);if(unavailable)throw new HttpError(502,'source_unavailable');if(!allowed||c.user.id!=='alice'||ref==='ml:v1:app:hidden')throw new HttpError(404,'hidden');return{};}});
  const publish=(d=definition(),baseVersion=0,options={})=>api.publish(ctx({definition:d,baseVersion,changeNote:options.note??'Initial definition'},options),options.key??'commerce');
  return{sql,db,env,ctx,api,publish,calls,revoke:()=>allowed=false,fail:()=>fail=true,unavailable:()=>unavailable=true};
 }
@@ -63,4 +66,42 @@ test('record validation uses pinned versions, rejects invalid fields, never stor
 test('HTTP routes enforce mutation shape, size, response cache and no action execution route',async t=>{
  const f=fixture(t);const ctx=f.ctx({baseVersion:0,definition:definition(),changeNote:'Initial'}),services={ontologyApi:f.api};const response=await dispatchOntologyRoutes(ctx,services,'ontology/commerce/versions');assert.equal(response.status,201);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.equal((await dispatchOntologyRoutes(f.ctx({baseVersion:0,definition:definition(),changeNote:'Initial'}),services,'ontology/commerce/versions')).status,200);
  await assert.rejects(()=>f.api.publish(f.ctx({baseVersion:1,definition:definition(),changeNote:'x',actor:'bob'},{requestKey:'request-0002'}),'commerce'),{status:400});await assert.rejects(()=>f.api.publish(f.ctx({definition:'x'.repeat(70000)}),'large'),{status:413});assert.equal(await dispatchOntologyRoutes(f.ctx({}),services,'ontology/commerce/execute'),undefined);
+});
+
+function boundDefinition(source){return {schemaVersion:1,label:'Customers',description:'Live source',sourceAppRef:'ml:v1:app:crm',sourceBinding:{...source.binding},types:[{key:'customer',label:'Customer',dataset:'customers',keyProperty:'id',properties:[{key:'id',label:'ID',sourceField:'customer_id',type:'string',required:true},{key:'name',label:'Name',sourceField:'display_name',type:'string',required:true}]}],relations:[],actions:[]};}
+function recordsFixture(t){
+ const source=datasetFixture(t),records=createOntologySourceClient({fetch:source.fetcher,identity:async c=>({id:c.user.id}),signAppsToken:async()=> 'fixture-apps-token'}),f=fixture(t,records);
+ Object.assign(f.env,{APPS_ORG_ID:'org',APPS_WORKER_URL:'https://apps.test',AUTH_WORKER_URL:'https://auth.test',PORTAL_AUTH_SERVICE_TOKEN:'fixture-service'});
+ return {...f,source};
+}
+test('bound model publishes against live source and maps real SQLite records via SDK authorization',async t=>{
+ const f=recordsFixture(t);await f.publish(boundDefinition(f.source));
+ const catalog=await dispatchOntologyRoutes(f.ctx(undefined,{query:'?app=ml:v1:app:crm'}),{ontologyApi:f.api},'ontology/sources/catalog');assert.equal((await catalog.json()).datasets.length,1);
+ const response=await dispatchOntologyRoutes(f.ctx(undefined,{query:'?version=1&type=customer&limit=1'}),{ontologyApi:f.api},'ontology/commerce/records');assert.equal(response.headers.get('cache-control'),'private, no-store');
+ const first=await response.json();assert.deepEqual(first.records,[{id:'a',name:'Alice customer'}]);assert.equal(first.mappingVerified,true);assert.equal(first.relationshipsVerified,false);assert.equal(first.actionsExecutable,false);
+ const second=await f.api.records(f.ctx(undefined,{query:'?version=1&type=customer&limit=1&after='+first.nextCursor}),'commerce');assert.deepEqual(second.records,[]);assert.ok(second.nextCursor);
+ const third=await f.api.records(f.ctx(undefined,{query:'?version=1&type=customer&limit=1&after='+second.nextCursor}),'commerce');assert.deepEqual(third.records,[{id:'c',name:'Second Alice customer'}]);assert.equal(third.nextCursor,null);
+ const detail=await f.api.records(f.ctx(undefined,{query:'?version=1&type=customer&id=c'}),'commerce');assert.deepEqual(detail.record,{id:'c',name:'Second Alice customer'});assert.equal(Object.hasOwn(detail,'records'),false);
+ await assert.rejects(()=>f.api.records(f.ctx(undefined,{query:'?version=1&type=customer&id=b'}),'commerce'),{status:404});
+ // Model management access remains granted, but no longer grants business data.
+ f.source.denied.add('alice');assert.equal((await f.api.detail(f.ctx(),'commerce')).model.key,'commerce');await assert.rejects(()=>f.api.records(f.ctx(undefined,{query:'?version=1&type=customer'}),'commerce'),{status:404});
+});
+test('binding publication rejects incompatible fields without writing a partial version',async t=>{
+ const f=recordsFixture(t),edits=[d=>d.sourceBinding.deploymentId='old',d=>d.types[0].properties[1].sourceField='secret',d=>d.types[0].properties[1].type='number',d=>{d.types[0].properties[0].sourceField='display_name';d.types[0].properties[1].sourceField='customer_id';}];
+ for(const edit of edits){const d=boundDefinition(f.source);edit(d);await assert.rejects(()=>f.publish(d),{status:409});assert.equal(f.sql.prepare('SELECT count(*) n FROM ontology_models').get().n,0);}
+ const d=boundDefinition(f.source);await f.publish(d);f.source.binding.deploymentId='deploy-new';
+ assert.equal((await f.publish(d)).replayed,true); // Historical metadata acknowledgement is still safe.
+ await assert.rejects(()=>f.api.records(f.ctx(undefined,{query:'?version=1&type=customer'}),'commerce'),{status:409});
+ await assert.rejects(()=>f.publish(d,1,{requestKey:'request-new-binding'}),{status:409});assert.equal(f.sql.prepare('SELECT count(*) n FROM ontology_versions').get().n,1);
+});
+test('record cursors cannot cross models, revisions, users or expiry; unbound definitions cannot query data',async t=>{
+ const f=recordsFixture(t),d=boundDefinition(f.source);await f.publish(d);const first=await f.api.records(f.ctx(undefined,{query:'?version=1&type=customer&limit=1'}),'commerce');
+ await f.publish({...d,label:'Updated'},1,{requestKey:'request-version-two'});await f.publish(d,0,{key:'another',requestKey:'request-model-two'});
+ for(const [key,version] of [['commerce',2],['another',1]])await assert.rejects(()=>f.api.records(f.ctx(undefined,{query:`?version=${version}&type=customer&after=${first.nextCursor}`}),key),{status:400});
+ const secret=f.env.APPS_JWT_SECRET,c=await encodeRecordCursor(secret,'alice-model-v1','source_cursor',100);
+ assert.equal(await decodeRecordCursor(secret,'alice-model-v1',c,101),'source_cursor');
+ for(const [binding,now] of [['bob-model-v1',101],['alice-model-v1',900101]])await assert.rejects(()=>decodeRecordCursor(secret,binding,c,now),{status:400});
+ for(const query of ['?type=customer','?version=1&type=customer&after=','?version=1&type=customer&id=a&limit=1','?version=1&type=customer&limit=0','?version=1&type=customer&type=order','?version=1&type=customer&sql=x'])await assert.rejects(()=>f.api.records(f.ctx(undefined,{query}),'commerce'),{status:400});
+ await f.publish(definition(),0,{key:'unbound',requestKey:'request-unbound'});await assert.rejects(()=>f.api.records(f.ctx(undefined,{query:'?version=1&type=customer'}),'unbound'),{status:409});
+ f.revoke();await assert.rejects(()=>f.api.records(f.ctx(undefined,{query:'?version=1&type=customer'}),'commerce'),{status:404});
 });

@@ -17,7 +17,7 @@ import {
 } from "../../../src/shared/workspaceCli.ts";
 import { appAgentResourceContext, buildAppDeveloperContext } from "../../../src/shared/appsAgentHandoff";
 import { appSourceRuntimeResponse } from "./apps/deployments";
-import { appAuthSdkHandoff, WORKSPACE_AUTH_SDK_VERSION } from "./apps/authSdk";
+import { appAuthSdkHandoff } from "./apps/authSdk";
 import { authSdkPackageResponse } from "./apps/authSdkPackage";
 import { issueHandoffLink, resolveHandoffLinkPrincipal } from "./apps/handoffLinks";
 import { hydrateApp, listApps, listPublicApps, readApp, requireWritableApp } from "./apps/queries";
@@ -115,8 +115,9 @@ export async function handleAppsWorkerRequest(request: Request, env: Env, ctx: E
         await syncAppMail(env,{sub:app.owner_user_id,orgId:app.org_id,orgSlug:app.org_slug,scopes:[]},app);
         return json({status:'ready'});
       }
-      if (request.method === "GET" && path === `/sdk/workspace-auth/v${WORKSPACE_AUTH_SDK_VERSION}.tgz`) {
-        return authSdkPackageResponse();
+      const authSdkDownload = path.match(/^\/sdk\/workspace-auth\/v([0-9]+\.[0-9]+\.[0-9]+)\.tgz$/);
+      if (request.method === "GET" && authSdkDownload) {
+        return authSdkPackageResponse(authSdkDownload[1]);
       }
 
       if (request.method === "POST" && path === "/mcp") {

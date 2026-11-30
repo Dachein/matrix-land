@@ -12,7 +12,8 @@ const propertySchema=z.object({...fieldShape,sourceField:key}).strict();
 const typeSchema=z.object({key,label,dataset:key,keyProperty:key,properties:z.array(propertySchema).min(1).max(30)}).strict();
 const relationSchema=z.object({key,label,fromType:key,fromProperty:key,toType:key,cardinality:z.enum(['one','many'])}).strict();
 const actionSchema=z.object({key,label,targetType:key,effect:z.enum(['read','write']),approval:z.literal('required'),execution:z.literal('unbound'),inputs:z.array(ontologyFieldSchema).max(20)}).strict();
-export const ontologyDefinitionSchema=z.object({schemaVersion:z.literal(1),label,description:z.string().trim().max(2000),sourceAppRef:z.string().max(240).refine(value=>{try{return parseObjectRef(value).kind==='app';}catch{return false;}}),types:z.array(typeSchema).min(1).max(12),relations:z.array(relationSchema).max(30),actions:z.array(actionSchema).max(20)}).strict().superRefine((definition,ctx)=>{
+export const ontologySourceBindingSchema=z.object({kind:z.literal('app-mcp'),manifestSha256:z.string().regex(/^[a-f0-9]{64}$/),toolDefinitionVersion:z.string().min(1).max(160),deploymentId:z.string().min(1).max(180)}).strict();
+export const ontologyDefinitionSchema=z.object({schemaVersion:z.literal(1),label,description:z.string().trim().max(2000),sourceAppRef:z.string().max(240).refine(value=>{try{return parseObjectRef(value).kind==='app';}catch{return false;}}),sourceBinding:ontologySourceBindingSchema.optional(),types:z.array(typeSchema).min(1).max(12),relations:z.array(relationSchema).max(30),actions:z.array(actionSchema).max(20)}).strict().superRefine((definition,ctx)=>{
  const issue=(path:(string|number)[],message:string)=>ctx.addIssue({code:'custom',path,message});
  const unique=(items:{key:string}[],path:(string|number)[])=>{const seen=new Set<string>();items.forEach((v,i)=>{if(seen.has(v.key))issue([...path,i,'key'],'duplicate_key');seen.add(v.key);});};
  unique(definition.types,['types']);unique(definition.relations,['relations']);unique(definition.actions,['actions']);
@@ -31,6 +32,10 @@ export const ontologyDefinitionSchema=z.object({schemaVersion:z.literal(1),label
 });
 export type OntologyField=z.infer<typeof ontologyFieldSchema>;
 export type OntologyDefinition=z.infer<typeof ontologyDefinitionSchema>;
+export type OntologySourceBinding=z.infer<typeof ontologySourceBindingSchema>;
+export type OntologySourceCatalog={appId:string;label:string;binding:OntologySourceBinding;datasets:import('../../sdk/auth/manifest.ts').WorkspaceAppDataset[]};
+export type OntologyRecordPage={modelKey:string;version:number;type:string;digest:string;binding:OntologySourceBinding;observedAt:string;records:Record<string,unknown>[];nextCursor:string|null;mappingVerified:true;relationshipsVerified:false;actionsExecutable:false};
+export type OntologyRecordDetail=Omit<OntologyRecordPage,'records'|'nextCursor'>&{record:Record<string,unknown>};
 export type OntologyModel={key:string;label:string;sourceAppRef:string;version:number;updatedAt:string};
 export type OntologyVersion={modelKey:string;version:number;definition:OntologyDefinition;changeNote:string;createdAt:string;digest:string;createdBy:string};
 export type OntologyPage={models:OntologyModel[];nextCursor:string|null;canPublish:boolean};

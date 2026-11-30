@@ -1,13 +1,13 @@
 import { WORKSPACE_AUTH_SDK_VERSION } from "./authSdk";
-import { WORKSPACE_AUTH_SDK_PACKAGE_BASE64 } from "./authSdkPackageData";
+import { WORKSPACE_AUTH_SDK_PACKAGES } from "./authSdkPackageData";
 
-const authSdkTarball = decodeBase64(WORKSPACE_AUTH_SDK_PACKAGE_BASE64);
-
-export function authSdkPackageResponse() {
-  return new Response(authSdkTarball, {
+export function authSdkPackageResponse(version = WORKSPACE_AUTH_SDK_VERSION) {
+  const encoded = Object.hasOwn(WORKSPACE_AUTH_SDK_PACKAGES, version) ? WORKSPACE_AUTH_SDK_PACKAGES[version] : undefined;
+  if (!encoded) return new Response("Auth SDK version not found", {status: 404});
+  return new Response(decodeBase64(encoded), {
     headers: {
       "Cache-Control": "public, max-age=3600, immutable",
-      "Content-Disposition": `attachment; filename="workspace-auth-${WORKSPACE_AUTH_SDK_VERSION}.tgz"`,
+      "Content-Disposition": `attachment; filename="workspace-auth-${version}.tgz"`,
       "Content-Type": "application/gzip"
     }
   });

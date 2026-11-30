@@ -9,6 +9,7 @@ import { improvementsClient as api, ImprovementError, type ImprovementDetail, ty
 import './improvements.css';
 import { ImprovementSources } from './ImprovementSources';
 import { ImprovementMerge } from './ImprovementMerge';
+import { ImprovementDeliveries } from './ImprovementDeliveries';
 
 function useErrorMessage() {
   const { t } = useI18n();
@@ -126,6 +127,7 @@ function ImprovementDetails({ id, onProposed, candidates, onNavigate, onMerged }
         <FormField label={t('improve.criteria')} description={t('improve.criteriaHint')} required><TextArea rows={3} maxLength={4000} value={criteria} disabled={busy} onChange={e => setCriteria(e.target.value)} /></FormField>
         <Button type="submit" variant="primary" isLoading={busy} disabled={loading || !objective.trim() || !criteria.trim()}>{t('improve.propose')}</Button>
       </form>}
+      {detail.task && <ImprovementDeliveries signalId={id} readOnly={Boolean(detail.signal.mergedInto)} />}
       <ImprovementSources readOnly={Boolean(detail.signal.mergedInto)} signalId={id} sources={detail.sources} onAttached={() => setRevision(value => value + 1)} />
       <ImprovementMerge detail={detail} candidates={candidates} onNavigate={onNavigate} onMerged={onMerged} />
       <section><h3>{t('improve.history')}</h3><ol className="improvement-history">{detail.events.map(event => <li key={event.id}><strong>{t(event.kind === 'task.proposed' ? 'improve.event.proposed' : event.kind === 'source.attached' ? 'improve.event.source' : 'improve.event.received')}</strong><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString(locale)}</time></li>)}</ol></section>

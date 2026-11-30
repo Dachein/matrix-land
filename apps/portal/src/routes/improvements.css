@@ -11,6 +11,8 @@
 .improvements-content h2 { margin-top: 0; }
 .improvements-content article > section, .improvements-content article > form { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--portal-line); }
 .improvement-form { display: grid; gap: 16px; }
+.improvement-deliveries fieldset { display: grid; gap: 16px; border: 1px solid var(--portal-line); padding: 16px; min-width: 0; }
+.improvement-delivery-report { margin: 16px 0; padding: 16px; background: var(--portal-paper-soft); overflow-wrap: anywhere; }
 .improvement-form > p, .improvement-form > h2, .improvement-form > h3 { margin: 0; }
 .improvement-copy { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .improvements-content dd { margin: 8px 0; overflow-wrap: anywhere; }

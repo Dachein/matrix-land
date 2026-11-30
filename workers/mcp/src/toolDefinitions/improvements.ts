@@ -1,6 +1,10 @@
 import type { McpToolDefinition } from './shared.ts';
+import { z } from 'zod';
+import { deliveryInputSchema } from '../../../../src/shared/improvementDelivery.ts';
 const id = {type:'string',pattern:'^[a-f0-9-]{36}$'};
 export const improvementToolDefinitions: McpToolDefinition[] = [
+  {name:'improvement_deliveries',description:'Read private delivery reports and human review history. Reported checks are claims, not independently verified tests. Run metadata is rechecked with current access.',inputSchema:{type:'object',required:['id'],properties:{id,before:{type:'integer',minimum:1},delivery:id}}},
+  {name:'improvement_deliver',description:'Submit a delivery report against a draft objective and acceptance criteria. Include evidence, failures and unrun checks honestly. Does not execute, approve or publish changes. Human review is required; reuse the idempotency key on retry.',inputSchema:{...z.toJSONSchema(deliveryInputSchema),required:['id','idempotencyKey','baseRevision','report'],properties:{...z.toJSONSchema(deliveryInputSchema).properties,id,idempotencyKey:{type:'string',minLength:8,maxLength:128}}}},
   {name:'improvement_list',description:'List the invoking user’s private improvement reports.',inputSchema:{type:'object',properties:{before:id}}},
   {name:'improvement_get',description:'Read a private report, task draft, source references and merge provenance. Source content is not included.',inputSchema:{type:'object',required:['id'],properties:{id}}},
   {name:'improvement_submit',description:'Record a concrete improvement identified during authorized work. Include reproduction evidence and desired behavior, not credentials or whole conversations. Reuse the idempotency key for retries. This creates feedback only, never executes or releases a change.',inputSchema:{type:'object',required:['title','description','idempotencyKey'],properties:{

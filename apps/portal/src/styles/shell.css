@@ -2901,13 +2901,25 @@ button.portal-live-ping-bubble:hover .portal-live-ping-bubble-copy {
 
 @media (1260px < width <= 1500px) {
   .portal-shell.utility-panel-wide {
-    --portal-live-current: 0px;
+    grid-template-columns: var(--portal-left-current) minmax(0, 1fr);
   }
 
   .portal-shell.utility-panel-wide .portal-utility-panel-host {
     position: fixed;
     right: 0;
     box-shadow: var(--portal-shadow-float);
+  }
+}
+
+@media (width > 1500px) {
+  .portal-shell.utility-panel-wide {
+    /* Reserve 480px for workspace content plus up to 128px of horizontal padding. */
+    --portal-utility-track: min(var(--portal-utility-width), calc(100vw - var(--portal-left-current) - 608px));
+    grid-template-columns: var(--portal-left-current) minmax(0, 1fr) var(--portal-utility-track);
+  }
+
+  .portal-shell.utility-panel-wide .portal-utility-panel-host {
+    width: 100%;
   }
 }
 

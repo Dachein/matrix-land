@@ -169,6 +169,19 @@ export async function readAuthUserByProvider(env: Env, provider: string | undefi
   return row ? authUserFromRow(row) : undefined;
 }
 
+/** Login must reject ambiguous legacy bindings in the same database snapshot as the lookup. */
+export async function readUniqueAuthUserByProvider(env: Env, provider: string, providerSubject: string) {
+  const rows = await requireDb(env).prepare(`
+    SELECT id, email, job_title, name, role, status,
+      department_id, department_name, department_path_json,
+      team_id, team_name, team_path_json, provider, provider_subject, source
+    FROM auth_users WHERE provider = ? AND provider_subject = ? LIMIT 2
+  `).bind(provider, providerSubject).all<AuthUserRow>();
+  const matches = rows.results ?? [];
+  if (matches.length > 1) throw new HttpError(409, "identity_link_ambiguous");
+  return matches[0] ? authUserFromRow(matches[0]) : undefined;
+}
+
 export async function readAuthUserByEmail(env: Env, email: string) {
   if (!env.AUTH_DB) {
     throw new HttpError(503, "auth_db_not_configured");

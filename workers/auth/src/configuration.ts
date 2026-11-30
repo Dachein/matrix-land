@@ -1,3 +1,4 @@
+import { EntraIdentityError, resolveEntraConfig } from "../../../packages/identity-entra/src/index.ts";
 import { type Env, HttpError } from "./types.ts";
 import { readOptionalString } from "./values.ts";
 
@@ -16,32 +17,26 @@ export function authPublicUrlFromRequest(request: Request) {
 }
 
 export function isEntraAuthConfigured(env: Env) {
-  return Boolean(env.ENTRA_TENANT_ID && env.ENTRA_CLIENT_ID && env.ENTRA_CLIENT_SECRET);
+  try { requireEntraAuthConfig(env); return true; } catch { return false; }
 }
 
-export function requireEntraAuthConfig(env: Env, request: Request) {
-  const tenantId = readOptionalString(env.ENTRA_TENANT_ID);
-  const clientId = readOptionalString(env.ENTRA_CLIENT_ID);
-  const clientSecret = readOptionalString(env.ENTRA_CLIENT_SECRET);
-
-  if (!tenantId || !clientId || !clientSecret || ["common", "organizations", "consumers"].includes(tenantId)) {
+export function requireEntraAuthConfig(env: Env) {
+  if (!env.ENTRA_TENANT_ID?.trim() || !env.ENTRA_CLIENT_ID?.trim() || !env.ENTRA_CLIENT_SECRET?.trim()) {
     throw new HttpError(503, "entra_oauth_not_configured");
   }
-
-  return {
-    authority: normalizeEntraAuthority(env.ENTRA_AUTHORITY, tenantId),
-    clientId,
-    clientSecret,
-    redirectUri: readOptionalString(env.ENTRA_REDIRECT_URI) ?? new URL("/auth/entra/callback", authPublicUrl(env)).toString(),
-    scopes: readOptionalString(env.ENTRA_SCOPES) ?? "openid profile email",
-    tenantId
-  };
-}
-
-function normalizeEntraAuthority(value: string | undefined, tenantId: string) {
-  return (value?.trim() || `https://login.microsoftonline.com/${tenantId}`)
-    .replace(/\/+$/, "")
-    .replace(/\/v2\.0$/, "");
+  try {
+    return resolveEntraConfig({
+      authority: env.ENTRA_AUTHORITY,
+      clientId: env.ENTRA_CLIENT_ID,
+      clientSecret: env.ENTRA_CLIENT_SECRET,
+      redirectUri: readOptionalString(env.ENTRA_REDIRECT_URI) ?? new URL("/auth/entra/callback", authPublicUrl(env)).toString(),
+      scopes: env.ENTRA_SCOPES,
+      tenantId: env.ENTRA_TENANT_ID
+    });
+  } catch (error) {
+    if (error instanceof EntraIdentityError) throw new HttpError(error.status, error.message);
+    throw error;
+  }
 }
 
 export function getSessionTtlSeconds(env: Env) {

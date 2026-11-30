@@ -4,7 +4,7 @@ const built=await build({entryPoints:[fileURLToPath(new URL('../../apps/src/work
 function adapter(sql){return{prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null;},async all(){return{results:sql.prepare(query).all(...args)};},async run(){return sql.prepare(query).run(...args);}};}};}};}
 function fixture(t){
  const core=new DatabaseSync(':memory:'),apps=new DatabaseSync(':memory:');t.after(()=>{core.close();apps.close();});core.exec("CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,status TEXT);INSERT INTO users VALUES('alice','alice@test.invalid','active'),('bob','bob@test.invalid','active'),('disabled','disabled@test.invalid','disabled');");
- for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0007_ontology_contracts.sql'])core.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
+ for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0007_ontology_contracts.sql','0014_ontology_reverse_dependencies.sql'])core.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
  for(const name of ['0001_initial.sql','0002_data_map_indexes.sql'])apps.exec(readFileSync(new URL('../../../schemas/apps/'+name,import.meta.url),'utf8'));
  const DB=adapter(core),secret='map-integration-secret-at-least-32-characters';const env={...testInstallation,DB,APPS_WORKER_URL:'https://apps.test',APPS_ORG_ID:'org-one',APPS_ORG_SLUG:'org-one',APPS_JWT_SECRET:secret,WORKSPACE_MODULES_JSON:'["studio","mate"]',MATE_RUNTIME_URL:'https://runtime.test',MATE_RUNTIME_JWT_SECRET:'map-runtime-key-at-least-32-characters'};
  const appEnv={...testInstallation,APPS_DB:adapter(apps),APPS_JWT_SECRET:secret};
@@ -15,9 +15,9 @@ function fixture(t){
  const call=(args,p=principal)=>callPublicMcpTool('ontology_read',args,env,p);
  return{core,apps,env,appEnv,DB,principal,calls,call,app,signal};
 }
-function model(core,key='commerce'){
- const definition={schemaVersion:1,label:'Commerce',description:'Business model',sourceAppRef:'ml:v1:app:app-one',types:[{key:'customer',label:'Customer',dataset:'customers',keyProperty:'id',properties:[{key:'id',label:'ID',sourceField:'id',type:'string',required:true}]}],relations:[],actions:[]};
- core.prepare("INSERT INTO ontology_models(key,source_app_ref,current_version,label,updated_at) VALUES(?,'ml:v1:app:app-one',1,'Commerce','now')").run(key);
+function model(core,key='commerce',sourceAppRef='ml:v1:app:app-one',relations=[]){
+ const definition={schemaVersion:1,label:'Commerce',description:'Business model',sourceAppRef,types:[{key:'customer',label:'Customer',dataset:'customers',keyProperty:'id',properties:[{key:'id',label:'ID',sourceField:'id',type:'string',required:true}]}],relations,actions:[]};
+ core.prepare("INSERT INTO ontology_models(key,source_app_ref,current_version,label,updated_at) VALUES(?,?,1,'Commerce','now')").run(key,sourceAppRef);
  core.prepare("INSERT INTO ontology_versions(id,model_key,version,definition_json,digest,change_note,actor_user_id,request_key,created_at) VALUES(?,?,1,?,'digest','Initial','alice',?,'now')").run('version-'+key,key,JSON.stringify(definition),'request-'+key);
 }
 test('ontology MCP requires separate explicit permission and cannot publish or accept a forged user',async t=>{
@@ -38,4 +38,21 @@ test('ontology identity bindings are explicit and inactive users cannot read con
 test('Runtime ontology reads require service authentication and source authorization for the invoking user',async t=>{
  const{env,core,app}=fixture(t);app('app-one');model(core);env.MATE_RUNTIME_SERVICE_TOKEN='runtime-service-test';const request=(auth,user='alice')=>new Request('https://mcp.test/internal/runtime/workspace-pass/tools/ontology_read',{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json','x-workspace-runtime-user-id':user,'x-workspace-runtime-org-id':'org-one','x-workspace-runtime-mate-id':'mate-one'},body:JSON.stringify({action:'get',key:'commerce'})});
  assert.equal((await handleWorkspaceMcpWorkerRequest(request('wrong'),env)).status,401);assert.equal((await handleWorkspaceMcpWorkerRequest(request('runtime-service-test','bob'),env)).status,404);const response=await handleWorkspaceMcpWorkerRequest(request('runtime-service-test'),env);assert.equal(response.status,200,await response.clone().text());assert.equal((await response.json()).revision.version,1);
+});
+
+test('MCP dependents uses metadata consent and the current permissions of both Apps',async t=>{
+ const {core,apps,app,call,principal}=fixture(t);
+ app('app-one');app('app-two');model(core);
+ model(core,'subscriptions','ml:v1:app:app-two',[
+  {key:'subscriber',label:'Subscriber',fromType:'customer',fromProperty:'id',toType:'customer',targetModel:{key:'commerce',version:1},cardinality:'one'}
+ ]);
+ const args={action:'dependents',key:'commerce',version:1};
+ await assert.rejects(()=>call(args,{...principal,scopes:['workspace:ontology:data:read']}),{status:403});
+ const result=await call(args);
+ assert.equal(result.dependents[0].modelKey,'subscriptions');
+ assert.equal(result.dependents[0].relations[0].key,'subscriber');
+ apps.prepare("UPDATE apps_apps SET owner_user_id='bob' WHERE id='app-two'").run();
+ assert.deepEqual((await call(args)).dependents,[]);
+ apps.prepare("UPDATE apps_apps SET owner_user_id='bob' WHERE id='app-one'").run();
+ await assert.rejects(()=>call(args),{status:404});
 });

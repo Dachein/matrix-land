@@ -41,6 +41,11 @@ export type OntologyModel={key:string;label:string;sourceAppRef:string;version:n
 export type OntologyVersion={modelKey:string;version:number;definition:OntologyDefinition;changeNote:string;createdAt:string;digest:string;createdBy:string};
 export type OntologyPage={models:OntologyModel[];nextCursor:string|null;canPublish:boolean};
 export type OntologyDetail={model:OntologyModel;revision:OntologyVersion;history:{version:number;changeNote:string;createdAt:string}[];historyBefore:number|null;mappingVerified:false;actionsExecutable:false};
+export type OntologyDependentVersion={
+ modelKey:string;version:number;label:string;isCurrent:boolean;
+ relations:Pick<OntologyDefinition['relations'][number],'key'|'label'|'fromType'|'fromProperty'|'toType'>[];
+};
+export type OntologyDependentsPage={target:{modelKey:string;version:number};dependents:OntologyDependentVersion[];nextCursor:string|null};
 export type RecordIssue={path:string;code:'required'|'unknown_field'|'invalid_type'|'invalid_value'};
 /** Validates a supplied logical record. Does not fetch, store, or authorize source data. */
 export function validateOntologyRecord(definition:OntologyDefinition,typeKey:string,value:unknown){

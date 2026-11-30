@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {relationshipFixture} from './relationships.fixture.mjs';
+import {dispatchOntologyRoutes} from './routes.ts';
+
+test('backfill and new publications preserve exact pins and deduplicate source revisions',async t=>{
+ const f=await relationshipFixture(t);
+ const read=(version=1)=>f.api.dependents(f.context({version:String(version)}),'accounts_model');
+ const original=await read();
+ assert.deepEqual(original.dependents.map(item=>[item.modelKey,item.version,item.isCurrent]),[['crm_model',1,true]]);
+ await f.publish('accounts_model',{...f.target,label:'Accounts v2'},1);
+ const definition=structuredClone(f.origin);
+ definition.label='CRM v2';
+ definition.relations[0].targetModel.version=2;
+ definition.relations.push({...definition.relations[0],key:'preferred_accounts',label:'Preferred accounts'});
+ await f.publish('crm_model',definition,1);
+ assert.deepEqual((await read(1)).dependents.map(item=>[item.label,item.version,item.isCurrent]),[['CRM model',1,false]]);
+ const newer=(await read(2)).dependents;
+ assert.equal(newer.length,1);
+ assert.deepEqual(newer[0].relations.map(relation=>relation.key),['accounts','preferred_accounts']);
+ assert.equal(newer[0].isCurrent,true);
+ assert.equal(f.db.database.prepare('SELECT count(*) n FROM ontology_model_dependencies').get().n,2);
+ assert.throws(()=>f.db.database.exec('DELETE FROM ontology_model_dependencies'),/ontology_dependency_immutable/);
+ assert.equal(f.db.database.prepare('PRAGMA foreign_key_check').all().length,0);
+ const response=await dispatchOntologyRoutes(f.context({version:'2'}),{ontologyApi:f.api},'ontology/accounts_model/dependents');
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'private, no-store');
+});
+
+test('dependency pages hide forbidden sources and recheck both ends on continuation',async t=>{
+ const f=await relationshipFixture(t);
+ for(let index=0;index<11;index++)await f.publish('a_hidden_'+index,f.origin);
+ await f.publish('z_visible',{...f.origin,sourceAppRef:f.target.sourceAppRef,sourceBinding:undefined,label:'Readable definition'});
+ f.deniedModels.add(f.origin.sourceAppRef);
+ const params={version:'1'};
+ const read=(input=params,user='alice',key='accounts_model')=>f.api.dependents(f.context(input,user),key);
+ const first=await read();
+ assert.deepEqual(first.dependents,[]);
+ assert.ok(first.nextCursor);
+ assert.equal(JSON.stringify(first).includes('a_hidden'),false);
+ const continued={...params,after:first.nextCursor};
+ const second=await read(continued);
+ assert.deepEqual(second.dependents.map(item=>item.modelKey),['z_visible']);
+ assert.equal(second.nextCursor,null);
+ await assert.rejects(()=>read(continued,'bob'),{status:400});
+ await assert.rejects(()=>read({},'alice'),{status:400});
+ await assert.rejects(()=>read({version:'01'}),{status:400});
+ await assert.rejects(()=>read({version:'1',source:'crm_model'}),{status:400});
+ await assert.rejects(()=>read({version:'999'}),{status:404});
+ await assert.rejects(()=>read(params,null),{status:401});
+ f.deniedModels.delete(f.origin.sourceAppRef);
+ await assert.rejects(()=>read(continued,'alice','crm_model'),{status:400});
+ f.deniedModels.add(f.target.sourceAppRef);
+ await assert.rejects(()=>read(continued),{status:404});
+});

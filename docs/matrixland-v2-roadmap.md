@@ -633,3 +633,11 @@ core `0013_forum_improvement_intake.sql` 保存用户的采集设置版本。论
 2026-11-30，[PR #27](https://github.com/Dachein/matrix-land/pull/27) 在提交 `73c25dbe198b05043b9e3bfe4953d32b356855a4` 的 [push](https://github.com/Dachein/matrix-land/actions/runs/46395592533) 和 [pull request](https://github.com/Dachein/matrix-land/actions/runs/46395616924) 检查通过后合入。本地全量 2,542 项测试、类型检查、生产构建及设计系统检查通过。
 
 试用环境部署版本为 `93b409cad3f5b4b650d2053e0270e01a874ccc44`。98 项线上核验通过，数据地图脚本与样式和本地验收构建一致，未登录的记录读取及关系请求均返回 401。独立官网和其他 Pages 部署未变。真实生产业务 App 的双端访问和记录内容仍待登录验收。
+
+## B2 已发布模型版本的反向依赖
+
+业务模型版本新增「引用此版本的模型」，列出固定引用该版本的契约、关系名称和来源版本。当前与历史引用方有明确标记，点击打开对应契约。统一数据地图的版本节点显示同一批入向连接，详细列表可继续分页。MCP 4.10 的 `ontology_read` 新增 `dependents` 动作，沿用业务模型只读权限。
+
+core `0014_ontology_reverse_dependencies.sql` 从已发布定义回填固定版本间的去重索引，后续在版本发布事务中追加，两端均有外键约束。每页检查最多 10 个来源版本，并按来源应用去重鉴权。目标版本每次读取都要重新授权，游标加密绑定用户和目标版本。撤权后清除旧数据。不读取业务记录或替动作授权。
+
+本地通过真实 SQLite 版本回填、发布、查询与 MCP 的 Apps 授权链测试。浏览器验证入向图、历史／当前版本标记、目标新版没有旧版引用、打开历史契约、双方撤权和恢复、中英文及手机宽度。截图为本机 `output/product/ontology-dependents-acceptance.jpg`。该功能覆盖显式模型版本依赖，业务记录的反向查找及生产业务 App 的真实验收待完成。

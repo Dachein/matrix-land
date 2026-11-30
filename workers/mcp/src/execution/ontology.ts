@@ -26,6 +26,7 @@ export async function callOntologyTool(name:string,args:Record<string,unknown>,e
   if(data)return await api.records(context,String(args.key));
   if(name==='ontology_list')return await api.list(context);
   if(name==='ontology_get')return await api.detail(context,String(args.key));
+  if(name==='ontology_dependents')return await api.dependents(context,String(args.key));
   if(name==='ontology_validate')return await api.validate(context,String(args.key));
   throw new HttpError(404,'unknown_mcp_tool');
  }catch(error){if(error instanceof Error&&'status'in error)throw new HttpError(Number(error.status),error.message);throw error;}

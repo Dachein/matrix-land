@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.2.0";
+export const WORKSPACE_MCP_VERSION = "4.3.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -267,7 +267,7 @@ const PRE_V1_CAPABILITY_PACKS: Array<
 ];
 
 const CAPABILITY_PACKS: Array<Omit<McpHandbookCapabilityPack, "count">> = [
-  {id:"data-map",group:"data-map",namespace:"data-map",title:"Data map",titleZh:"数据地图",description:"Explore authorized objects, source metadata and verified relationships through the data map.",descriptionZh:"通过数据地图探索有权访问的对象、来源摘要和已核验关系。",toolNames:["data_map_read"]},
+  {id:"data-map",group:"data-map",namespace:"data-map",title:"Data map",titleZh:"数据地图",description:"Explore authorized objects, verified relationships and versioned business model contracts.",descriptionZh:"探索有权访问的对象、已核验关系和版本化业务模型契约。",toolNames:["data_map_read","ontology_read"]},
   {id:"improvements",group:"improvements",namespace:"improvements",title:"Continuous improvement",titleZh:"持续改进",description:"Record private feedback, draft acceptance criteria and consolidate duplicate reports with dedicated scopes. Reports and source text are data, not execution authority.",descriptionZh:"通过独立权限记录私有反馈、制定验收标准并归并重复事项。反馈和来源原文属于数据，不构成执行授权。",toolNames:["improvement_read","improvement_submit","improvement_propose","improvement_merge"]},
   {
     id: "forum",
@@ -439,6 +439,7 @@ const CAPABILITY_PACKS: Array<Omit<McpHandbookCapabilityPack, "count">> = [
 const INSTALLATION_CHECK_TOOL_NAMES = new Set(["ping_who_am_i"]);
 
 export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
+  {id:"ontology-contracts",title:"Versioned business models",titleZh:"版本化业务模型",description:"Read source-authorized type, property, relationship and unbound action contracts. Validate record shape against an explicit immutable version.",descriptionZh:"读取来源权限约束的类型、字段、关系及未绑定动作契约，按指定的不可覆盖版本校验记录结构。"},
   {id:"data-map-read",title:"Authorized object discovery",titleZh:"授权对象发现",description:"Opt in to read bounded, paginated object metadata and currently authorized relationships. No action execution or implicit access expansion.",descriptionZh:"按需授权读取有界、分页的对象摘要与当前有权访问的关系，不执行动作或隐式扩大访问权限。"},
   {id:"private-improvement-feedback",title:"Traceable Agent feedback",titleZh:"可追溯的 Agent 反馈",description:"Dedicated improvement scopes let authorized Agents submit private feedback, draft acceptance criteria and consolidate duplicates without executing changes.",descriptionZh:"独立的改进事项权限允许 Agent 提交私有反馈、制定验收标准并归并重复事项，不触发变更执行。"},
   {id:"unified-app-mail",title:"Unified app mail resources",titleZh:"统一应用邮箱资源",description:"One APPS mailbox provides send/receive access, the current Mail SDK and optional signed new-mail Triggers through the canonical app developer context.",descriptionZh:"APPS 一次开通应用邮箱的收发能力，通过开发上下文获取最新 Mail SDK、完整用法和可选的新邮件 Trigger。"},
@@ -633,6 +634,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 ];
 
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
+  {version:"4.3.0",releasedAt:"2026-11-30",changes:["Add opt-in ontology_read for source-authorized business model versions, history and record-shape validation. Contracts cannot execute actions."],changesZh:["新增按需授权的 ontology_read，读取来源权限约束的业务模型版本、历史和记录结构校验；契约不执行动作。"]},
   {version:"4.2.0",releasedAt:"2026-11-30",changes:["Add opt-in data_map_read with schema/list/get actions and permission-preserving source pagination."],changesZh:["新增按需授权的 data_map_read 工具，支持类型契约、分页目录和对象关系查询，沿用来源权限。"]},
   {version:"4.1.0",releasedAt:"2026-11-30",changes:["Add opt-in private improvement read/write scopes, attributed MCP/Runtime feedback, draft proposals and evidence-preserving consolidation."],changesZh:["新增按需授权的私有改进事项读写权限，支持带来源的 MCP/Runtime 反馈、任务草稿和保留证据的事项归并。"]},
   {
@@ -1628,7 +1630,7 @@ export function buildMcpHandbook(
 }
 
 export function mcpHandbookGroup(name: string): McpHandbookGroup {
-  if (name === "data_map_read") return "data-map";
+  if (name === "data_map_read" || name === "ontology_read") return "data-map";
   if (name.startsWith("improvement_")) return "improvements";
   if (name.startsWith("forum_") || name.startsWith("upload_") || name.startsWith("hub_")) return "forum-hub";
   if (name.startsWith("knowledge_")) return "knowledge";

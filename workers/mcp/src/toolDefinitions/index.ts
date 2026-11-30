@@ -1,3 +1,4 @@
+import {ontologyToolDefinitions} from './ontology.ts';
 import {dataMapToolDefinitions} from './dataMap.ts';
 import { improvementToolDefinitions } from './improvements.ts';
 import { mailToolDefinitions } from "../../../../src/shared/mailTools.ts";
@@ -15,6 +16,7 @@ export { MAX_UPLOAD_BYTES } from "./shared.ts";
 export const INTERNAL_MCP_COMMANDS = [
   ...improvementToolDefinitions,
   ...dataMapToolDefinitions,
+  ...ontologyToolDefinitions,
   ...mailToolDefinitions,
   ...platformToolDefinitions,
   ...forumToolDefinitions,

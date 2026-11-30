@@ -14,7 +14,7 @@ export type RuntimeWorkspacePassToolDefinition = McpToolDefinition & {
 };
 
 const READ_TOOLS = new Set([
-  "data_map_read",
+  "data_map_read", "ontology_read",
   "improvement_read",
   "mail_list", "mail_get", "mail_get_attachment",
   "models_list",

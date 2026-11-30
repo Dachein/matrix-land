@@ -1,0 +1,20 @@
+.portal-improvements { padding: 32px; color: var(--portal-ink); }
+.improvements-privacy { color: var(--portal-muted); margin: 16px 0 28px; }
+.improvements-layout { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); gap: 32px; }
+.improvements-toolbar, .improvements-actions { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.improvements-list ul { list-style: none; padding: 0; margin: 16px 0; }
+.improvement-row { display: grid; gap: 8px; padding: 16px 8px; width: 100%; text-align: start; border: 0; border-bottom: 1px solid var(--portal-line); background: transparent; color: var(--portal-ink); cursor: pointer; font: inherit; overflow-wrap: anywhere; }
+.improvement-row span { font-size: 12px; color: var(--portal-muted); }
+.improvement-row[aria-pressed="true"] { border-bottom-color: var(--portal-focus-ring); background: var(--portal-paper-soft); }
+.improvement-row:focus-visible { outline: none; border-bottom-color: var(--portal-focus-ring); }
+.improvements-content { min-width: 0; padding-inline-start: 24px; border-inline-start: 1px solid var(--portal-line); }
+.improvements-content h2 { margin-top: 0; }
+.improvements-content article > section, .improvements-content article > form { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--portal-line); }
+.improvement-form { display: grid; gap: 16px; }
+.improvement-form > p, .improvement-form > h2, .improvement-form > h3 { margin: 0; }
+.improvement-copy { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.improvements-content dd { margin: 8px 0; overflow-wrap: anywhere; }
+.improvement-history { padding-inline-start: 20px; }
+.improvement-history li { padding: 8px 0; }
+.improvement-history time { display: block; margin-top: 4px; color: var(--portal-muted); font-size: 12px; }
+@media (max-width: 860px) { .portal-improvements { padding: 20px 16px; } .improvements-layout { grid-template-columns: 1fr; gap: 24px; } .improvements-content { padding-inline-start: 0; padding-top: 24px; border-inline-start: 0; border-top: 1px solid var(--portal-line); } }

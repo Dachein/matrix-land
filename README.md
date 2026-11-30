@@ -38,6 +38,10 @@ npm run release:source
 
 在本地 `release/` 生成 `matrix-land-0.1.0-candidate.zip`、`candidate.json` 和 `CANDIDATE-SHA256SUMS`。归档排除凭据、实例状态、依赖、构建产物与独立官网；仍为真实云端验收前的候选版本。`release/` 不提交到 Git。
 
+## MatrixLand 2.0
+
+正在按“数据可见、Agent 协作、持续进化”推进。分批范围、验证要求和进度见 [2.0 实施路线](docs/matrixland-v2-roadmap.md)。首批提供私有反馈、任务草稿与中英文改进中心，支持目标、验收标准和事件追踪；尚未启用自动执行或自动发布。安装或升级时需先应用新增 core 迁移，再部署 Portal。
+
 ## 产品
 
 | 栏目 | 用途 |

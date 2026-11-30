@@ -1,3 +1,4 @@
+import { createImprovementsServices } from "./improvements/api.ts";
 import { createActivityServices } from "./activity/api.ts";
 import { createAuthBoundaryServices } from "./authBoundary/api.ts";
 import { createBackupServices } from "./backupProxy/api.ts";
@@ -14,6 +15,7 @@ import { createMateRuntimeServices } from "./mateRuntime/api.ts";
 import { createUsersServices } from "./users/api.ts";
 
 export const apiServices = {
+  ...createImprovementsServices(),
   ...createActivityServices(),
   ...createAuthBoundaryServices(),
   ...createBackupServices(),

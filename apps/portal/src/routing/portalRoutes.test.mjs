@@ -18,3 +18,10 @@ describe('Frontier Workspace history routes',()=>{
  it('rejects retired aliases, hash navigation and malformed object coordinates',()=>{for(const path of ['#/home','/skills-apps','/apps/app-1','/posts/topic-1','/token','/lego','/teammate','/mcp-handbook','//attacker.test','https://attacker.test','/catalog/apps/%2Fetc','/discussions/topic%201','/mate/mate-1/preview','/mate/mate-1/conversations','/mate/%ZZ','/unknown'])assert.deepEqual(parsePortalRoute(path),{page:'not-found'},path);});
  it('supports the root and trailing slash without exposing another protocol',()=>{assert.deepEqual(parsePortalRoute('/'),{page:'landing',section:'home'});assert.deepEqual(parsePortalRoute('/home/'),{page:'landing',section:'home'});});
 });
+
+it('routes the improvement center without optional modules',()=>{
+ const route={page:'improvements'};
+ assert.deepEqual(parsePortalRoute('/improvements'),route);
+ assert.equal(portalRoutePath(route),'/improvements');
+ assert.equal(navKeyForRoute(route),'improvements');
+});

@@ -13,7 +13,7 @@ export type PortalRoute =
   | { page: "models" }
   | { page: "model-status" }
   | { page: "studio" }
-  | { page: "improvements" }
+  | { page: "improvements"; signalId?: string; candidateId?: string }
   | { page: "data-map" }
   | { page: "mate"; mateId?: string; conversationId?: string; artifactId?: string }
   | { page: "knowledge"; section: PortalKnowledgeSection }
@@ -57,6 +57,8 @@ export function parsePortalRoute(location: string): PortalRoute {
     ? { page: "app", appId: coordinate(resource[2])! } : { page: "skill", skillId: coordinate(resource[2])! };
   if (path === "/data-map") return { page: "data-map" };
   if (path === "/improvements") return { page: "improvements" };
+  const candidate = path.match(/^\/improvements\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/candidates\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/);
+  if (candidate) return { page: "improvements", signalId: candidate[1]!, candidateId: candidate[2]! };
   if (path === "/studio") return { page: "studio" };
   if (path === "/models") return { page: "models" };
   if (path === "/models/status") return { page: "model-status" };
@@ -102,7 +104,9 @@ export function portalRoutePath(route: PortalRoute): string {
     case "models": return "/models";
     case "model-status": return "/models/status";
     case "data-map": return "/data-map";
-    case "improvements": return "/improvements";
+    case "improvements": return route.signalId && route.candidateId
+      ? `/improvements/${encodeURIComponent(route.signalId)}/candidates/${encodeURIComponent(route.candidateId)}`
+      : "/improvements";
     case "studio": return "/studio";
     case "connections": return "/connections";
     case "knowledge": return route.section === "my" ? "/knowledge" : `/knowledge/${route.section}`;

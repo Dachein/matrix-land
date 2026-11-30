@@ -596,3 +596,11 @@ Portal 中英文界面已接入用例编辑、候选提交、独立执行、证�
 2026-11-30，[PR #24](https://github.com/Dachein/matrix-land/pull/24) 在提交 `949aa1a437ded29cff4f83928651f41cca7dbd70` 的 [push](https://github.com/Dachein/matrix-land/actions/runs/46389179672) 和 [pull request](https://github.com/Dachein/matrix-land/actions/runs/46389227161) 检查通过后合入。最终本地质量流程通过 2,536 项测试、类型检查与生产构建。试用环境部署版本为 `2bf8673bc8abb1c596946ea7ff45a93860e45471`。
 
 标准升级完成数据库备份、core 0012 迁移和 Auth、Apps、Knowledge、MCP、Live、Portal 发布。90 项线上核验全部通过，包括门户构建匹配、新增验证入口匿名拒绝、5 张验证表与 9 个触发器、外键完整性和实际 MCP Worker 执行开关为关闭。独立官网与其他 Pages 项目部署 ID 保持原值。用户可以在 [改进中心](https://play.matrixland.si/improvements) 的任务中查看独立验证界面，并在当前配置下准备未提交用例及保存候选包。隔离执行和 Models/Mate Runtime 继续关闭，真实托管执行与登录后的线上用户验收仍待完成。数据库备份和完整核验结果保存在本机忽略目录。
+
+## D2 Agent 提交候选与人工验证交接
+
+Workspace MCP 4.9 支持 `improvement_submit_candidate`。具有改进写权限的 Agent 可向调用者自己的任务保存不可修改的 JavaScript Worker 候选包，重试使用同一幂等键。响应给出候选标识、内容摘要和私有审阅链接。用户登录后打开链接，工作台会定位任务并选中该候选，显示 MCP Agent、Agent Runtime 或工作区的提交渠道。
+
+具有改进读权限的 Agent 可调用 `improvement_read` 的 `verifications` 查看确认用例与候选元数据，或用 `verification_result` 查询用户已确认预约的结果。独立验证证据可附在已有的交付报告上。连接默认权限保持原值，Runtime 提交沿用逐次写入审批。用例确认、预约、运行和接受交付由用户操作。
+
+本地集成测试以实际工具分派和独立 SQLite 验证候选写入、幂等、权限与跨任务隔离、Runtime 批准保护，以及将用户确认执行的结果附进交付报告。内置浏览器用工具返回的链接打开真实 Portal 页面，验证中英文显示、源码检查、人工确认后的固定候选执行和刷新后保留记录。截图保存在本机 `output/product/agent-candidate-handoff.jpg`。真实托管执行、线上 OAuth Agent 写入及自动发布继续待验收。

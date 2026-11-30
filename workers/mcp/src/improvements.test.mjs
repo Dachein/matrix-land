@@ -6,10 +6,13 @@ import {callPublicMcpTool,mcpTools} from './tools.ts';
 import {bindImprovementSubject} from '../../../functions/api/improvements/identity.ts';
 import {DEFAULT_MCP_SCOPES,SUPPORTED_MCP_SCOPES} from '../../auth/src/repositories/mcp/constants.ts';
 import {runtimeWorkspacePassToolPolicy} from './runtimeWorkspacePassTools.ts';
+import {createImprovementVerificationApi} from '../../../functions/api/improvements/verification.ts';
+import {executeVerificationRequest} from './verification/requests.ts';
+import {parsePortalRoute} from '../../../apps/portal/src/routing/portalRoutes.ts';
 function fixture(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,status TEXT);INSERT INTO users VALUES('alice','same@test.invalid','active'),('bob','same@test.invalid','active'),('inactive','inactive@test.invalid','disabled');");
  for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql'])sql.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
- const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null;},async all(){return{results:sql.prepare(query).all(...args)};},async run(){return sql.prepare(query).run(...args);}};}};},async batch(statements){sql.exec('BEGIN');try{for(const statement of statements)await statement.run();sql.exec('COMMIT');}catch(error){sql.exec('ROLLBACK');throw error;}}};
+ const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null;},async all(){return{results:sql.prepare(query).all(...args)};},async run(){const result=sql.prepare(query).run(...args);return{...result,meta:result};}};}};},async batch(statements){sql.exec('BEGIN');try{for(const statement of statements)await statement.run();sql.exec('COMMIT');}catch(error){sql.exec('ROLLBACK');throw error;}}};
  const principal={sub:'alice',scopes:['workspace:improvements:read','workspace:improvements:write'],clientId:'client-one',connectionId:'connection-one',agentType:'codex'};
  const call=(name,args={},p=principal)=>callPublicMcpTool(name,args,{DB:db},p,'request-one');
  return {sql,db,principal,call};
@@ -27,7 +30,7 @@ test('tools require dedicated scopes; existing scopes and defaults do not acquir
  const {call,principal}=fixture(t);const old={...principal,scopes:DEFAULT_MCP_SCOPES};
  await assert.rejects(()=>call('improvement_submit',feedback,old),{status:403});
  assert.equal((await mcpTools({},old)).some(tool=>tool.name.startsWith('improvement_')),false);
- assert.equal((await mcpTools({},principal)).filter(tool=>tool.name.startsWith('improvement_')).length,5);
+ assert.equal((await mcpTools({},principal)).filter(tool=>tool.name.startsWith('improvement_')).length,6);
  assert.equal(DEFAULT_MCP_SCOPES.includes('workspace:improvements:write'),false);assert.equal(SUPPORTED_MCP_SCOPES.includes('workspace:improvements:write'),true);
  await assert.rejects(()=>call('improvement_read',{action:'list'},{...principal,scopes:['workspace:improvements:write']}),{status:403});
 });
@@ -99,4 +102,87 @@ test('linked run metadata uses the bound user and short-lived signed Runtime cre
  const args={id:signal.id,idempotencyKey:'delivery-with-run',baseRevision:0,report:{summary:'Checked',checks:[{criterion:'Reproducer',outcome:'passed',evidence:'Run completed'}],artifacts:[],run:{mateId:'mate-one',taskId:'task-one',runId:'run-one'}}};
  await callPublicMcpTool('improvement_deliver',args,env,principal);
  const view=await callPublicMcpTool('improvement_read',{action:'deliveries',id:signal.id},env,principal);assert.equal(view.delivery.run.status,'completed');assert.equal(calls,2);assert.equal(JSON.stringify(view).includes('never-return'),false);
+});
+
+const candidate={summary:'Return the next integer',entrypoint:'index.js',modules:[{name:'index.js',source:'export default {fetch(){return Response.json({value:2});}}'}]};
+
+test('MCP hands off a private candidate to a human and can reuse the platform result as delivery evidence',async t=>{
+ const {call,db,principal,sql}=fixture(t),env={DB:db,PORTAL_URL:'https://workspace.invalid',WORKSPACE_VERIFICATION_ENABLED:'1'};
+ const signal=(await call('improvement_submit',feedback)).signal;
+ const input={id:signal.id,idempotencyKey:'candidate-0001',candidate};
+ const submit=(args=input,actor=principal)=>callPublicMcpTool('improvement_submit_candidate',args,env,actor,'candidate-request');
+ await assert.rejects(()=>submit(),{status:404});
+ await call('improvement_propose',{id:signal.id,objective:'Fix increment',acceptanceCriteria:'Input 1 returns 2'});
+ await assert.rejects(()=>submit(input,{...principal,scopes:['workspace:improvements:read']}),{status:403});
+ await assert.rejects(()=>submit({...input,actorKind:'portal'}),{status:400});
+ await assert.rejects(()=>submit(input,{...principal,sub:'bob'}),{status:404});
+ const first=await submit(),replay=await submit();
+ assert.equal(replay.candidate.id,first.candidate.id);
+ assert.equal(replay.replayed,true);
+ await assert.rejects(()=>submit({...input,candidate:{...candidate,summary:'Different'}}),{status:409});
+ assert.equal(sql.prepare('SELECT count(*) n FROM improvement_verification_candidates').get().n,1);
+ assert.equal(sql.prepare('SELECT count(*) n FROM improvement_verification_requests').get().n,0);
+ assert.deepEqual(parsePortalRoute(new URL(first.reviewUrl).pathname),{page:'improvements',signalId:signal.id,candidateId:first.candidate.id});
+ assert.equal(new URL(first.reviewUrl).origin,'https://workspace.invalid');
+
+ const human=createImprovementVerificationApi({resolveCurrentUser:async()=>({id:'alice'}),enabled:()=>true});
+ const ctx=(input,key)=>({env,request:new Request('https://workspace.invalid/api/improvements',{
+  method:input?'POST':'GET',headers:{'content-type':'application/json','idempotency-key':key??'human-read'},
+  ...(input?{body:JSON.stringify(input)}:{})
+ })});
+ const artifact=await human.artifact(ctx(),signal.id,'candidate',first.candidate.id);
+ assert.equal(artifact.actorKind,'mcp');
+ assert.equal(JSON.parse(artifact.actorContext).connectionId,'connection-one');
+ assert.equal(artifact.candidate.modules[0].source,candidate.modules[0].source);
+ const cases={cases:[{id:'next',criterion:'Input 1 returns 2',request:{method:'POST',path:'/increment',json:{value:1}},expected:{status:200,json:{value:2}}}]};
+ const {suite}=await human.publishSuite(ctx({baseRevision:0,confirmed:true,suite:cases},'human-suite'),signal.id);
+ const readArgs={action:'verifications',id:signal.id};
+ const list=await call('improvement_read',readArgs);
+ assert.deepEqual(list.currentSuite.suite,cases);
+ assert.equal(list.candidates[0].id,first.candidate.id);
+ assert.equal(JSON.stringify(list).includes('export default'),false);
+ await assert.rejects(()=>call('improvement_read',readArgs,{...principal,scopes:['workspace:improvements:write']}),{status:403});
+ await assert.rejects(()=>call('improvement_read',readArgs,{...principal,sub:'bob'}),{status:404});
+ await assert.rejects(()=>call('improvement_read',{...readArgs,action:'verify'}),{status:400});
+
+ const {request}=await human.reserve(ctx({suiteId:suite.id,candidateId:first.candidate.id,confirmed:true},'human-reservation'),signal.id);
+ await executeVerificationRequest(db,{load:()=>({getEntrypoint:()=>({fetch:async()=>Response.json({value:2})})})},'alice',request.id);
+ const resultArgs={action:'verification_result',id:signal.id,requestId:request.id};
+ const result=await call('improvement_read',resultArgs);
+ assert.equal(result.state,'passed');
+ assert.equal(result.candidate.sha256,first.candidate.sha256);
+ await assert.rejects(()=>call('improvement_read',resultArgs,{...principal,sub:'bob'}),{status:404});
+ const other=(await call('improvement_submit',{...feedback,idempotencyKey:'second-task'})).signal;
+ await call('improvement_propose',{id:other.id,objective:'Other improvement',acceptanceCriteria:'A different check'});
+ await assert.rejects(()=>call('improvement_read',{...resultArgs,id:other.id}),{status:404});
+ const verification={requestId:result.requestId,candidateSha256:result.candidate.sha256};
+ await call('improvement_deliver',{id:signal.id,idempotencyKey:'proof-report',baseRevision:0,report:{
+  summary:'Return the incremented value',checks:[{criterion:'Input 1 returns 2',outcome:'passed',evidence:'Platform observed HTTP 200 and value 2'}],artifacts:[],verification
+ }});
+ const delivery=await call('improvement_read',{action:'deliveries',id:signal.id});
+ assert.equal(delivery.state,'submitted');
+ assert.equal(delivery.delivery.verification.state,'passed');
+ assert.equal(delivery.delivery.verificationCurrent,true);
+});
+
+test('Runtime candidate submission requires an approved write and records the authenticated Agent',async t=>{
+ const {call,db,sql}=fixture(t),signal=(await call('improvement_submit',feedback)).signal;
+ await call('improvement_propose',{id:signal.id,objective:'Fix increment',acceptanceCriteria:'Input 1 returns 2'});
+ const {handleWorkspaceMcpWorkerRequest}=await import('./worker.ts');
+ const {testInstallation}=await import('../../../tests/helpers/installation.mjs');
+ const env={...testInstallation,DB:db,MATE_RUNTIME_SERVICE_TOKEN:'runtime-service-test'};
+ const headers={'content-type':'application/json',authorization:'Bearer runtime-service-test','x-workspace-runtime-user-id':'alice','x-workspace-runtime-org-id':'org-one','x-workspace-runtime-mate-id':'mate-one'};
+ const request=(extra={})=>new Request('https://mcp.test/internal/runtime/workspace-pass/tools/improvement_submit_candidate',{
+  method:'POST',headers:{...headers,...extra},body:JSON.stringify({id:signal.id,idempotencyKey:'runtime-candidate',candidate})
+ });
+ const denied=await handleWorkspaceMcpWorkerRequest(request(),env);
+ assert.equal(denied.status,403);
+ assert.equal(sql.prepare('SELECT count(*) n FROM improvement_verification_candidates').get().n,0);
+ const allowed=await handleWorkspaceMcpWorkerRequest(request({'x-workspace-runtime-approval':'single-use-approved'}),env);
+ assert.equal(allowed.status,200,await allowed.clone().text());
+ const {candidate:stored}=await allowed.json();
+ assert.equal(stored.actorKind,'runtime');
+ const row=sql.prepare('SELECT actor_context_json FROM improvement_verification_candidates WHERE id=?').get(stored.id);
+ assert.equal(JSON.parse(row.actor_context_json).mateId,'mate-one');
+ assert.equal(sql.prepare('SELECT count(*) n FROM improvement_verification_requests').get().n,0);
 });

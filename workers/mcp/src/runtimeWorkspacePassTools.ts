@@ -38,6 +38,7 @@ const READ_TOOLS = new Set([
 
 const WRITE_TOOLS = new Map<string, RuntimeWorkspacePassRisk>([
   ["improvement_submit", "medium"], ["improvement_propose", "medium"], ["improvement_merge", "medium"], ["improvement_deliver", "medium"],
+  ["improvement_submit_candidate", "medium"],
   ["mail_update", "medium"],
   ["mail_send", "high"], ["mail_reply", "high"],
   ["forum_write", "high"],

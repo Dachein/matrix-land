@@ -638,7 +638,7 @@ export function PortalApp() {
     }
 
     if (route.page === "data-map") return <PortalRouteSuspense><PortalDataMap /></PortalRouteSuspense>;
-    if (route.page === "improvements") return <PortalRouteSuspense><PortalImprovements key={catalog.currentUser.id} /></PortalRouteSuspense>;
+    if (route.page === "improvements") return <PortalRouteSuspense><PortalImprovements key={JSON.stringify([catalog.currentUser.id, route.signalId, route.candidateId])} signalId={route.signalId} candidateId={route.candidateId} /></PortalRouteSuspense>;
 
     if (route.page === "studio") {
       return (

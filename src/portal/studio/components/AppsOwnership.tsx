@@ -82,13 +82,18 @@ export function AppsOwnerTransferInbox({ catalog }: { catalog: PortalCatalog }) 
   const errorMessage = useOwnershipError();
   const { people } = usePeopleDirectory(catalog);
   const [transfers, setTransfers] = useState<AppsOwnerTransfer[]>([]);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let live = true;
-    appsApiFetch<{ transfers: AppsOwnerTransfer[] }>('/owner-transfers', catalog).then(p => { if (live) { setTransfers(p.transfers); setError(''); } }).catch(e => { if (live) setError(errorMessage(e)); });
+    setLoadState('loading');
+    setTransfers([]);
+    appsApiFetch<{ transfers: AppsOwnerTransfer[] }>('/owner-transfers', catalog)
+      .then(p => { if (live) { setTransfers(p.transfers); setLoadState('ready'); } })
+      .catch(() => { if (live) setLoadState('error'); });
     return () => { live = false; };
   }, [catalog, revision]);
   useEffect(() => {
@@ -104,11 +109,15 @@ export function AppsOwnerTransferInbox({ catalog }: { catalog: PortalCatalog }) 
       notify();
     } catch (e) { setError(errorMessage(e)); setRevision(v => v + 1); } finally { setBusy(''); }
   }
-  const pending = transfers.filter(row => row.status === 'pending');
-  if (!pending.length && !notice && !error) return null;
+  const pending = loadState === 'ready' ? transfers.filter(row => row.status === 'pending') : [];
+  const loadFailed = loadState === 'error';
+  if (!pending.length && !notice && !error && !loadFailed) return null;
   const name = (id: string) => people.find(p => [p.id, p.email].includes(id))?.name || id;
   return <section className="appsOwnershipInbox" aria-label={t('apps.ownership.requests')}><h2>{t('apps.ownership.requests')}</h2>
-    {notice && <p role="status">{notice}</p>}{error && <FeedbackNotice tone="error">{error} <Button size="compact" onClick={() => setRevision(v => v + 1)}>{t('common.refresh')}</Button></FeedbackNotice>}
+    {notice && <p role="status">{notice}</p>}
+    {error && <FeedbackNotice tone="error">{error}</FeedbackNotice>}
+    {loadFailed && <FeedbackNotice tone="error">{t('apps.ownership.loadFailed')}</FeedbackNotice>}
+    {(error || loadFailed) && <Button size="compact" disabled={loadState === 'loading' || Boolean(busy)} onClick={() => { setError(''); setRevision(v => v + 1); }}>{t('common.refresh')}</Button>}
     {pending.map(row => <div className="appsOwnershipRequest" key={row.id}><div><strong>{row.assetName}</strong><p>{name(row.fromUserId)} → {name(row.toUserId)}</p><small>{t(row.retainPreviousOwner ? 'apps.ownership.retain' : 'apps.ownership.removeOld')} · {t('apps.ownership.expires')}: {new Date(row.expiresAt).toLocaleString()}</small></div><div className="formActions">
       {row.toUserId === catalog.currentUser.id ? <><Button disabled={Boolean(busy)} isLoading={busy === row.id} onClick={() => void decide(row, 'accept')}>{t('apps.ownership.accept')}</Button><Button disabled={Boolean(busy)} onClick={() => void decide(row, 'reject')}>{t('apps.ownership.reject')}</Button></> : <Button disabled={Boolean(busy)} onClick={() => void decide(row, 'cancel')}>{t('common.cancel')}</Button>}
     </div></div>)}

@@ -20,5 +20,6 @@ export const ownershipZhCN = {
   "apps.ownership.syncPending": "交接已保存，权限正在同步；完成前暂不可再次修改。请稍后刷新查看。",
   "apps.ownership.conflict": "交接状态或 Owner 已变化，请刷新后重试。",
   "apps.ownership.denied": "仅当前 Owner 或有权限的管理员可进行此操作。",
-  "apps.ownership.failed": "操作未能确认完成，请刷新交接状态后重试。"
+  "apps.ownership.failed": "操作未能确认完成，请刷新交接状态后重试。",
+  "apps.ownership.loadFailed": "交接请求暂时无法加载，请刷新重试。"
 } as const;

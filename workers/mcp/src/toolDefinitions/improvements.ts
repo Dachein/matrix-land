@@ -1,0 +1,13 @@
+import type { McpToolDefinition } from './shared.ts';
+const id = {type:'string',pattern:'^[a-f0-9-]{36}$'};
+export const improvementToolDefinitions: McpToolDefinition[] = [
+  {name:'improvement_list',description:'List the invoking user’s private improvement reports.',inputSchema:{type:'object',properties:{before:id}}},
+  {name:'improvement_get',description:'Read a private report, task draft, source references and merge provenance. Source content is not included.',inputSchema:{type:'object',required:['id'],properties:{id}}},
+  {name:'improvement_submit',description:'Record a concrete improvement identified during authorized work. Include reproduction evidence and desired behavior, not credentials or whole conversations. Reuse the idempotency key for retries. This creates feedback only, never executes or releases a change.',inputSchema:{type:'object',required:['title','description','idempotencyKey'],properties:{
+    title:{type:'string',minLength:1,maxLength:160},description:{type:'string',minLength:1,maxLength:8000},
+    idempotencyKey:{type:'string',minLength:8,maxLength:128,pattern:'^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$'},
+    subjectType:{type:'string',enum:['workspace','app','knowledge','agent']},subjectId:{type:'string',minLength:1,maxLength:160}
+  }}},
+  {name:'improvement_propose',description:'Create a draft objective and acceptance criteria for the invoking user’s report. Does not start an Agent or publish changes.',inputSchema:{type:'object',required:['id','objective','acceptanceCriteria'],properties:{id,objective:{type:'string',minLength:1,maxLength:4000},acceptanceCriteria:{type:'string',minLength:1,maxLength:4000}}}},
+  {name:'improvement_merge',description:'Consolidate a confirmed duplicate into another private report owned by the invoking user. Retains all reports, task drafts and source evidence. Both reports must be canonical; groups are limited to 100 reports.',inputSchema:{type:'object',required:['id','targetId','reason'],properties:{id,targetId:id,reason:{type:'string',minLength:1,maxLength:1000}}}}
+];

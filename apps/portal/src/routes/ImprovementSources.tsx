@@ -6,7 +6,7 @@ import { useWorkspaceModules } from '../../../../src/portal/brand/PlatformBrandP
 import { useI18n } from '../../../../src/portal/i18n';
 import { ImprovementError, improvementSourcesClient as api, topicIdFromInput, type ImprovementSource, type ImprovementSourceReference, type ImprovementSourceSnapshot } from '../../../../src/portal/improvements/api';
 
-export function ImprovementSources({ signalId, sources, onAttached }: { signalId: string; sources: ImprovementSource[]; onAttached(): void }) {
+export function ImprovementSources({ signalId, sources, onAttached, readOnly = false }: { readOnly?: boolean; signalId: string; sources: ImprovementSource[]; onAttached(): void }) {
   const { t } = useI18n();
   const modules = useWorkspaceModules();
   const forumEnabled = modules.includes('discussions'), agentEnabled = modules.includes('mate');
@@ -28,7 +28,7 @@ export function ImprovementSources({ signalId, sources, onAttached }: { signalId
   return <section className="improvement-sources">
     <h3>{t('improve.sources')}</h3><p>{t('improve.source.help')}</p>
     {sources.map(source => <SourceCard key={source.id} signalId={signalId} source={source} enabled={source.kind === 'forum_topic' ? forumEnabled : agentEnabled} />)}
-    {forumEnabled || agentEnabled ? <form className="improvement-form" onSubmit={event => void submit(event)}>
+    {readOnly ? null : forumEnabled || agentEnabled ? <form className="improvement-form" onSubmit={event => void submit(event)}>
       {error && <FeedbackNotice tone="error">{error}</FeedbackNotice>}
       <FormField label={t('improve.source.kind')}><SelectInput value={selectedKind} disabled={busy} onChange={event => {setKind(event.target.value as typeof kind);setError(undefined);}}>
         {forumEnabled && <option value="forum_topic">{t('improve.source.forum_topic')}</option>}{agentEnabled && <option value="agent_run">{t('improve.source.agent_run')}</option>}

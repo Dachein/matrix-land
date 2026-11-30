@@ -1,7 +1,7 @@
 export type ImprovementInput = { title: string; description: string; subjectType: 'workspace' | 'app' | 'knowledge' | 'agent'; subjectId: string };
-export type ImprovementSignal = ImprovementInput & { id: string; status: 'received' | 'proposed'; createdAt: string };
+export type ImprovementSignal = ImprovementInput & { id: string; status: 'received' | 'proposed'; createdAt: string; mergedInto: string | null; intakeKind: 'portal' | 'mcp' | 'runtime'; intakeContext: string };
 export type ImprovementTask = { id: string; objective: string; acceptanceCriteria: string; status: 'draft'; createdAt?: string };
-export type ImprovementDetail = { signal: ImprovementSignal; task: ImprovementTask | null; sources: ImprovementSource[]; events: { id: string; kind: 'signal.received' | 'task.proposed' | 'source.attached'; createdAt: string }[] };
+export type ImprovementDetail = { signal: ImprovementSignal; task: ImprovementTask | null; sources: ImprovementSource[]; mergedReports: {id:string;title:string;reason:string;mergedAt:string;originalTargetId:string}[]; merge: {targetId:string;originalTargetId:string;reason:string;createdAt:string} | null; events: { id: string; kind: 'signal.received' | 'task.proposed' | 'source.attached'; createdAt: string }[] };
 export class ImprovementError extends Error {
   readonly status: number;
   constructor(status: number) {
@@ -18,6 +18,7 @@ export const improvementsClient = {
   list: (before?: string, signal?: AbortSignal) => request<{ signals: ImprovementSignal[]; nextCursor: string | null }>(before ? `?before=${encodeURIComponent(before)}` : '', { signal }),
   detail: (id: string, signal?: AbortSignal) => request<ImprovementDetail>(`/${encodeURIComponent(id)}`, { signal }),
   create: (input: ImprovementInput, key: string) => request<{ signal: ImprovementSignal; replayed: boolean }>('', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(input) }),
+  merge: (id: string, input: {targetId:string;reason:string}) => request<{merge:{targetId:string};replayed:boolean}>(`/${encodeURIComponent(id)}/merge`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}),
   propose: (id: string, input: { objective: string; acceptanceCriteria: string }) => request<{ task: ImprovementTask; replayed: boolean }>(`/${encodeURIComponent(id)}/proposal`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
 };
 

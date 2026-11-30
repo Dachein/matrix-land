@@ -115,6 +115,7 @@ export function canonicalMcpOAuthResource(value: string | undefined, env: Pick<E
 
 export function mcpSupportedScopes() {
   return [
+    "workspace:improvements:read", "workspace:improvements:write",
     "workspace:mail:read", "workspace:mail:write", "workspace:mail:send",
     "workspace:forum:read", "workspace:forum:write", "workspace:hub:read",
     "workspace:apps:read", "workspace:apps:write", "workspace:knowledge:read",

@@ -6,6 +6,11 @@ export const dispatchImprovementRoutes: ApiRouteHandler = async (context,service
     const result = await services.improvementsApi.create(context);
     return json(result, { status: result.replayed ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
   }
+  const mergeMatch = /^improvements\/([a-f0-9-]{36})\/merge$/.exec(path);
+  if (mergeMatch && context.request.method === 'POST') {
+    const result = await services.improvementsApi.merge(context, mergeMatch[1]);
+    return json(result, {status: result.replayed ? 200 : 201, headers: {'Cache-Control':'no-store'}});
+  }
   const sourceMatch = /^improvements\/([a-f0-9-]{36})\/sources(?:\/([a-f0-9-]{36}))?$/.exec(path);
   if (sourceMatch && !sourceMatch[2] && context.request.method === 'POST') {
     const result = await services.improvementsApi.attachSource(context, sourceMatch[1]);

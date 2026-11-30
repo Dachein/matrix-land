@@ -1,5 +1,9 @@
 import type {OntologyDefinition,OntologyDetail,OntologyPage,OntologyVersion,RecordIssue,OntologySourceCatalog,OntologyRecordPage,OntologyRecordDetail,OntologyRelationPage} from '../../shared/ontology';
-export class OntologyError extends Error{constructor(readonly status:number,readonly code:string){super(code);}}
+export class OntologyError extends Error {
+ readonly status:number;
+ readonly code:string;
+ constructor(status:number,code:string){super(code);this.status=status;this.code=code;}
+}
 async function request<T>(path:string,init:RequestInit={}):Promise<T>{const response=await fetch('/api/ontology'+path,{credentials:'same-origin',...init});const body=await response.json();if(!response.ok)throw new OntologyError(response.status,body&&typeof body==='object'&&'error'in body?String(body.error):'ontology_request_failed');return body as T;}
 export const ontologyClient={
  related:(key:string,version:number,relation:string,id:string,after?:string,signal?:AbortSignal)=>request<OntologyRelationPage>('/'+encodeURIComponent(key)+'/related?'+new URLSearchParams({version:String(version),relation,id,...after?{after}:{}}),{signal}),

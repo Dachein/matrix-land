@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {relationshipFixture} from './relationships.fixture.mjs';
 import {dispatchOntologyRoutes} from './routes.ts';
 import {ontologyDefinitionSchema} from '../../../src/shared/ontology.ts';
+import {followRelatedRecord,matchesRecordCoordinate} from '../../../src/portal/ontology/recordGraph.ts';
 
 test('cross-App relationship traversal pages through inaccessible references using two real SDK/SQLite sources',async t=>{
  const f=await relationshipFixture(t),before=f.accounts.queryCount();
@@ -44,4 +45,26 @@ test('relation traversal rejects source drift, invalid references, target outage
  f.references.set('a',['x'.repeat(257)]);await assert.rejects(()=>f.read(),{status:502});f.references.set('a',['target_5']);
  const get=f.accounts.readers.customers.get;f.accounts.readers.customers.get=async()=>{throw Error('outage');};await assert.rejects(()=>f.read(),{status:502});f.accounts.readers.customers.get=get;
  for(const params of [{targetModel:'another'},{url:'https://other.test'},{id:''},{relation:'missing'},{after:''},{version:'0'}])await assert.rejects(()=>f.read(params),{status:400});
+});
+
+test('record graph follows the pinned cross-App edge only if the clicked record remains visible',async t=>{
+ const f=await relationshipFixture(t);
+ const root=await f.api.detail(f.context({version:'1'}),'crm_model');
+ const source={modelKey:'crm_model',version:1,digest:root.revision.digest,typeKey:'customer',id:'a'};
+ const first=await f.read(),shown=await f.read({after:first.nextCursor});
+ const readCurrent=()=>f.read({after:first.nextCursor});
+ const selected=followRelatedRecord(await readCurrent(),source,'accounts',shown.target,'target_5');
+ const target=await f.api.detail(f.context({version:'1'}),selected.modelKey);
+ const record=await f.api.records(f.context({version:'1',type:selected.typeKey,id:selected.id}),selected.modelKey);
+ assert.equal(record.record.name,'Account 5');
+ assert.equal(matchesRecordCoordinate(target,record,selected),true);
+ assert.equal(matchesRecordCoordinate(target,record,{...selected,digest:'other'}),false);
+ assert.equal(matchesRecordCoordinate(target,record,{...selected,id:'target_6'}),false);
+ assert.throws(()=>followRelatedRecord(shown,{...source,id:'c'},'accounts',shown.target,'target_5'),{code:'ontology_relationship_changed'});
+
+ f.accounts.sql.prepare("UPDATE customers SET owner='bob' WHERE customer_id='target_5'").run();
+ const rechecked=await readCurrent();
+ assert.deepEqual(rechecked.records.map(row=>row.id),['target_6','target_7']);
+ assert.throws(()=>followRelatedRecord(rechecked,source,'accounts',shown.target,'target_5'),{code:'ontology_relationship_changed'});
+ await assert.rejects(()=>f.api.records(f.context({version:'1',type:selected.typeKey,id:selected.id}),selected.modelKey),{status:404});
 });

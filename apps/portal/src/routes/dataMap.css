@@ -1,4 +1,4 @@
-.portal-data-map { padding: 32px; color: var(--portal-ink); }
+.portal-data-map { container-type: inline-size; padding: 32px; color: var(--portal-ink); }
 .data-map-scope { color: var(--portal-muted); line-height: 1.6; }
 .data-map-layout { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); gap: 32px; margin-top: 28px; }
 .data-map-list { list-style: none; margin: 16px 0; padding: 0; }
@@ -6,7 +6,7 @@
 .data-map-row span { color: var(--portal-muted); font-size: 12px; }
 .data-map-row[aria-pressed="true"] { border-bottom-color: var(--portal-focus-ring); background: var(--portal-paper-soft); }
 .data-map-row:focus-visible { outline: none; border-bottom-color: var(--portal-focus-ring); }
-.data-map-actions { display: flex; gap: 12px; }
+.data-map-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .data-map-reference { display: grid; gap: 12px; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--portal-line); }
 .data-map-detail { min-width: 0; padding-inline-start: 24px; border-inline-start: 1px solid var(--portal-line); }
 .data-map-detail dt { color: var(--portal-muted); margin-top: 16px; }
@@ -16,7 +16,11 @@
 .data-map-graph rect { fill: var(--portal-paper-soft); stroke: var(--portal-line); }
 .data-map-graph text { fill: var(--portal-ink); font-size: 16px; }
 .data-map-graph .data-map-graph-kind { fill: var(--portal-muted); font-size: 12px; }
-@media (max-width: 860px) { .portal-data-map { padding: 20px 16px; } .data-map-layout { grid-template-columns: 1fr; } .data-map-detail { padding-inline-start: 0; padding-top: 24px; border-inline-start: 0; border-top: 1px solid var(--portal-line); } }
+@media (max-width: 860px) { .portal-data-map { padding: 20px 16px; } }
+@container (max-width: 740px) {
+  .data-map-layout { grid-template-columns: minmax(0, 1fr); }
+  .data-map-detail { padding-inline-start: 0; padding-top: 24px; border-inline-start: 0; border-top: 1px solid var(--portal-line); }
+}
 .data-map-provenance { padding: 12px 0; border-bottom: 1px solid var(--portal-line); }
 .data-map-provenance summary { cursor: pointer; color: var(--portal-muted); }
 .data-map-provenance summary:focus-visible { outline: none; text-decoration: underline; text-decoration-color: var(--portal-focus-ring); }

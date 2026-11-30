@@ -23,6 +23,18 @@ test('strict installation schema rejects secrets, ambiguous modes and unapproved
  for(const input of [{...example,apiToken:'secret'},{...example,identity:{...example.identity,ownerEmail:'someone@elsewhere.test'}},{...example,modules:['mate']},{...example,models:{mode:'disabled',baseUrl:'https://models.example.com'}}])assert.throws(()=>resolveConfig(input));
  assert.throws(()=>resolveConfig({...example,domains:{...example.domains,portalHostname:'auth.workspace.example.com'}}),/collision/);
 });
+test('isolated verification is an explicit paid capability and only binds the production MCP worker',async t=>{
+ const root=await fixture(t);assert.equal(resolveConfig(example).verification.mode,'disabled');
+ assert.throws(()=>resolveConfig({...example,verification:{mode:'worker_isolate'}}));
+ assert.throws(()=>resolveConfig({...example,verification:{mode:'worker_isolate',paidUsageAcknowledged:false}}));
+ const plan=await buildPlan({...example,verification:{mode:'worker_isolate',paidUsageAcknowledged:true}},root);
+ assert.ok(plan.services.includes('mcp'));assert.ok(!plan.services.includes('mate'));assert.ok(plan.externalRequirements.some(value=>value.includes('Workers Paid')));
+ const state={resources:Object.fromEntries(plan.resources.map(r=>[`${r.kind}:${r.key}`,{name:r.name,id:`test-${r.key}`}]))};
+ const worker=renderWorker('mcp',plan,state,root);assert.deepEqual(worker.worker_loaders,[{binding:'VERIFICATION_LOADER'}]);assert.equal(worker.vars.WORKSPACE_VERIFICATION_ENABLED,'1');
+ const stage=renderWorker('mcp',plan,state,root,{stage:true});assert.equal(stage.worker_loaders,undefined);assert.equal(stage.vars.WORKSPACE_VERIFICATION_ENABLED,'0');
+ for(const service of ['portal','auth'])assert.equal(renderWorker(service,plan,state,root).worker_loaders,undefined);
+ const disabled=await buildPlan({...example,modules:['connections']},root);assert.equal(renderWorker('mcp',disabled,state,root).worker_loaders,undefined);assert.equal(renderWorker('portal',disabled,state,root).vars.WORKSPACE_VERIFICATION_ENABLED,'0');
+});
 test('plan selects only needed resources and fingerprints deployable source',async t=>{
  const root=await fixture(t),plan=await buildPlan(example,root);assert.deepEqual(plan.services,['auth','portal']);assert.equal(plan.resources.length,3);assert.equal(plan.steps.at(-1).id,'verify');
  await writeFile(resolve(root,'src/change.ts'),'export const release=2');assert.notEqual((await buildPlan(example,root)).id,plan.id);

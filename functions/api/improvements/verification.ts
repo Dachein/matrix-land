@@ -3,6 +3,7 @@ import {verificationCandidateSchema,verificationSuiteSchema,verificationDigest,c
 import {HttpError,requireDb} from '../http.ts';
 import type {PagesContext} from '../env.ts';
 import {body,requestKey} from './service.ts';
+import {ownedVerificationRequest,readVerificationResult} from './verificationResults.ts';
 
 const suiteInput=z.object({baseRevision:z.number().int().min(0).max(999),suite:verificationSuiteSchema,confirmed:z.literal(true)}).strict();
 const candidateInput=z.object({candidate:verificationCandidateSchema}).strict();
@@ -105,6 +106,11 @@ export function createImprovementVerificationApi(deps:{
    if(kind!=='candidate')throw new HttpError(400,'invalid_verification_input');
    const saved=await db.prepare(`SELECT ${candidateProjection} FROM improvement_verification_candidates WHERE id=? AND task_id=? AND author_user_id=?`).bind(artifactId,task.id,user.id).first<CandidateRow>();
    if(!saved)throw new HttpError(404,'verification_artifact_not_found');return{...summary(saved),candidate:parse(candidateInput,JSON.parse(saved.inputJson)).candidate};
+  },
+  async result(context:PagesContext,id:string,requestId:string){
+   const user=await deps.resolveCurrentUser(context),db=requireDb(context.env.DB),task=await ownedTask(db,id,user.id),request=await ownedVerificationRequest(db,user.id,requestId);
+   if(request.taskId!==task.id)throw new HttpError(404,'verification_request_not_found');
+   return readVerificationResult(db,user.id,requestId);
   },
   async read(context:PagesContext,id:string){
    const user=await deps.resolveCurrentUser(context),db=requireDb(context.env.DB),task=await ownedTask(db,id,user.id);

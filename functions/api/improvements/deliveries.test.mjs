@@ -6,11 +6,13 @@ import {createImprovementsApi} from './service.ts';
 import {createImprovementDeliveriesApi} from './deliveries.ts';
 import {dispatchImprovementRoutes} from './routes.ts';
 import {HttpError} from '../http.ts';
+import {createImprovementVerificationApi} from './verification.ts';
+import {executeVerificationRequest} from '../../../workers/mcp/src/verification/requests.ts';
 const report=()=>({summary:'Fix Studio ownership routing',checks:[{criterion:'Empty inbox loads without error',outcome:'passed',evidence:'Real dispatcher, signed proxy, Apps Worker and SQLite regression passes.'}],artifacts:[{label:'Fix PR',url:'https://github.com/Dachein/matrix-land/pull/9',revision:'4f425f056052319b73ea22bdffa5385e494cbe10'}]});
 async function fixture(t){
  const db=new TestD1('schemas/core/0004_improvements.sql'),sql=db.database;t.after(()=>sql.close());
- sql.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY);INSERT INTO users VALUES('alice'),('bob');");
- for(const name of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql'])sql.exec(readFileSync('schemas/core/'+name,'utf8'));
+ sql.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY,status TEXT NOT NULL DEFAULT 'active');INSERT INTO users(id) VALUES('alice'),('bob');");
+ for(const name of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql'])sql.exec(readFileSync('schemas/core/'+name,'utf8'));
  const resolveCurrentUser=async ctx=>{if(!ctx.user)throw new HttpError(401,'not_authenticated');return{id:ctx.user}};
  let source={id:'run-one',taskId:'task-one',status:'completed',releaseId:'release-one',secret:'never-return'};
  const deps={resolveCurrentUser,readRun:async()=>{if(source instanceof Error)throw source;return source;}};
@@ -20,7 +22,17 @@ async function fixture(t){
  await base.propose(ctx({objective:'Fix inbox routing',acceptanceCriteria:'Empty state works; retry errors are accurate.'}),signal.id);
  const submit=(revision=0,body=report(),options)=>api.submit(ctx({baseRevision:revision,report:body},options),signal.id);
  const review=(decision,revision,deliveryId,options)=>api.review(ctx({baseRevision:revision,deliveryId,decision,reason:'Checked against the proposal criteria',confirmed:true},options),signal.id);
- return{api,base,ctx,signal,submit,review,sql,deps,setSource:value=>{source=value}};
+ return{api,base,ctx,signal,submit,review,sql,db,deps,setSource:value=>{source=value}};
+}
+async function verifiedFixture(t,{passes=true}={}){
+ const f=await fixture(t),verification=createImprovementVerificationApi({...f.deps,enabled:()=>true});
+ const suite={cases:[{id:'inbox',criterion:'Inbox returns an empty list',request:{method:'GET',path:'/inbox'},expected:{status:200,json:{items:[]}}}]};
+ const publish=revision=>verification.publishSuite(f.ctx({baseRevision:revision,suite,confirmed:true}),f.signal.id);
+ const s=await publish(0),candidate=(await verification.submitCandidate(f.ctx({candidate:{summary:'Inbox fix',entrypoint:'index.js',modules:[{name:'index.js',source:'export default {fetch(){return Response.json({items:[]})}}'}]}}),f.signal.id)).candidate;
+ const request=(await verification.reserve(f.ctx({suiteId:s.suite.id,candidateId:candidate.id,confirmed:true}),f.signal.id)).request;
+ await executeVerificationRequest(f.db,{load:()=>({getEntrypoint:()=>({fetch:async()=>Response.json(passes?{items:[]}:{error:'failed'})})})},'alice',request.id);
+ const reference={requestId:request.id,candidateSha256:candidate.sha256};
+ return{...f,verification,publish,reference};
 }
 test('delivery to human acceptance, reopening and replacement retains immutable evidence',async t=>{
  const f=await fixture(t);let view=await f.api.read(f.ctx(),f.signal.id);assert.equal(view.state,'draft');
@@ -74,4 +86,43 @@ test('history pagination and selected prior deliveries preserve current state',a
 });
 test('HTTP delivery routes use private no-store and stable replay status codes',async t=>{
  const f=await fixture(t),services={improvementDeliveriesApi:f.api},path='improvements/'+f.signal.id+'/deliveries',input={baseRevision:0,report:report()};const first=await dispatchImprovementRoutes(f.ctx(input,{key:'http-stable'}),services,path);assert.equal(first.status,201);assert.equal(first.headers.get('cache-control'),'private, no-store');assert.equal((await dispatchImprovementRoutes(f.ctx(input,{key:'http-stable'}),services,path)).status,200);assert.equal((await dispatchImprovementRoutes(f.ctx(),services,path)).status,200);
+});
+
+test('confirmed suites require a passing immutable candidate receipt before human acceptance',async t=>{
+ const f=await verifiedFixture(t),manual=await f.submit();
+ await assert.rejects(()=>f.review('accepted',1,manual.eventId),{status:409,message:'delivery_verification_required'});
+ await f.review('rejected',1,manual.eventId);
+ const fixed=await f.submit(2,{...report(),verification:f.reference});
+ const view=await f.api.read(f.ctx(),f.signal.id);assert.equal(view.verificationRequired,true);assert.equal(view.delivery.verificationCurrent,true);assert.equal(view.delivery.verification.candidate.sha256,f.reference.candidateSha256);
+ await f.review('accepted',3,fixed.eventId);
+ const accepted=JSON.parse(f.sql.prepare("SELECT payload_json FROM improvement_delivery_events WHERE kind='accepted'").get().payload_json);
+ assert.equal(accepted.verifiedVerification.requestId,f.reference.requestId);assert.equal(accepted.verifiedVerification.result.outcome,'passed');
+});
+
+test('failed observations cannot be substituted by reported passing checks, and hashes must match',async t=>{
+ const f=await verifiedFixture(t,{passes:false});
+ await assert.rejects(()=>f.submit(0,{...report(),verification:{...f.reference,candidateSha256:'0'.repeat(64)}}),{status:409,message:'verification_candidate_changed'});
+ const first=await f.submit(0,{...report(),verification:f.reference});await assert.rejects(()=>f.review('accepted',1,first.eventId),{status:409,message:'delivery_verification_required'});
+ assert.equal((await f.api.read(f.ctx(),f.signal.id)).delivery.verification.result.outcome,'failed');
+ const other=(await f.base.create(f.ctx({title:'Other task',description:'Unrelated task'}))).signal;
+ await f.base.propose(f.ctx({objective:'Other work',acceptanceCriteria:'Independent criteria'}),other.id);
+ await assert.rejects(()=>f.api.submit(f.ctx({baseRevision:0,report:{...report(),verification:f.reference}}),other.id),{status:404});
+});
+
+test('new suite revisions invalidate old receipts for new acceptance, without rewriting history',async t=>{
+ const f=await verifiedFixture(t),first=await f.submit(0,{...report(),verification:f.reference});await f.publish(1);
+ const view=await f.api.read(f.ctx(),f.signal.id);assert.equal(view.delivery.verification.suite.revision,1);assert.equal(view.delivery.verificationCurrent,false);
+ await assert.rejects(()=>f.review('accepted',1,first.eventId),{status:409,message:'delivery_verification_required'});
+ await f.review('rejected',1,first.eventId);assert.equal((await f.api.read(f.ctx(),f.signal.id)).state,'rejected');
+});
+
+test('atomic acceptance rejects a suite published between checking proof and writing the decision',async t=>{
+ const f=await verifiedFixture(t),first=await f.submit(0,{...report(),verification:f.reference});
+ const prepare=f.db.prepare.bind(f.db);let injected=false;
+ f.db.prepare=sql=>{
+  const statement=prepare(sql);if(!sql.startsWith('INSERT INTO improvement_delivery_events'))return statement;
+  return{...statement,bind(...args){const bound=statement.bind(...args);return{...bound,async run(){if(args[5]==='accepted'&&!injected){injected=true;await f.publish(1);}return bound.run();}};}};
+ };
+ await assert.rejects(()=>f.review('accepted',1,first.eventId),{status:409});assert.equal(injected,true);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM improvement_delivery_events WHERE kind='accepted'").get().n,0);
 });

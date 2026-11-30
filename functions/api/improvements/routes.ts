@@ -3,6 +3,21 @@ import {resolveBoundPortalUser} from '../identity/subjectBindings.ts';
 import { json } from '../http.ts';
 import type { ApiRouteHandler } from '../routeTypes.ts';
 export const dispatchImprovementRoutes: ApiRouteHandler = async (context,services,path) => {
+  const verificationMatch=/^improvements\/([a-f0-9-]{36})\/verifications(?:\/(suites|candidates|requests)(?:\/([a-f0-9-]{36})(?:\/(run))?)?)?$/.exec(path);
+  if(verificationMatch){
+    const [,id,kind,resource,action]=verificationMatch,api=services.improvementVerificationApi,headers={'Cache-Control':'private, no-store'};
+    if(context.request.method==='GET'&&!kind)return json(await api.read(context,id),{headers});
+    if(context.request.method==='GET'&&resource&&!action){
+      if(kind==='requests')return json(await api.result(context,id,resource),{headers});
+      if(kind==='suites'||kind==='candidates')return json(await api.artifact(context,id,kind==='suites'?'suite':'candidate',resource),{headers});
+    }
+    if(context.request.method==='POST'&&kind&&!resource){
+      const result=await api[kind==='suites'?'publishSuite':kind==='candidates'?'submitCandidate':'reserve'](context,id);
+      return json(result,{status:result.replayed?200:201,headers});
+    }
+    if(context.request.method==='POST'&&kind==='requests'&&resource&&action==='run')return json(await api.execute(context,id,resource),{headers});
+    return json({error:'method_not_allowed'},{status:405,headers});
+  }
   if(path==='improvements/automatic-intake'){
     const api=createAutomaticIntakeApi(resolveBoundPortalUser);
     const headers={'Cache-Control':'private, no-store'};

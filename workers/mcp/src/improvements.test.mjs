@@ -8,7 +8,7 @@ import {DEFAULT_MCP_SCOPES,SUPPORTED_MCP_SCOPES} from '../../auth/src/repositori
 import {runtimeWorkspacePassToolPolicy} from './runtimeWorkspacePassTools.ts';
 function fixture(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,status TEXT);INSERT INTO users VALUES('alice','same@test.invalid','active'),('bob','same@test.invalid','active'),('inactive','inactive@test.invalid','disabled');");
- for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql'])sql.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
+ for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql'])sql.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
  const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null;},async all(){return{results:sql.prepare(query).all(...args)};},async run(){return sql.prepare(query).run(...args);}};}};},async batch(statements){sql.exec('BEGIN');try{for(const statement of statements)await statement.run();sql.exec('COMMIT');}catch(error){sql.exec('ROLLBACK');throw error;}}};
  const principal={sub:'alice',scopes:['workspace:improvements:read','workspace:improvements:write'],clientId:'client-one',connectionId:'connection-one',agentType:'codex'};
  const call=(name,args={},p=principal)=>callPublicMcpTool(name,args,{DB:db},p,'request-one');

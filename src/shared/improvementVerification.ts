@@ -38,6 +38,11 @@ export const verificationResultSchema=z.object({
  checks:z.array(z.object({caseId:z.string(),criterion:z.string(),passed:z.boolean(),reason:verificationReasonSchema,actualStatus:z.number().int().optional(),actualJson:verificationJsonSchema.optional()}).strict()).min(1).max(8)
 }).strict();
 export type VerificationResult=z.infer<typeof verificationResultSchema>;
+export type VerificationReceipt={
+ requestId:string;state:'pending'|'running'|'passed'|'failed'|'expired'|'exhausted';
+ result:VerificationResult|null;finishedAt:string|null;expiresAt:string;
+ suite:{id:string;revision:number;sha256:string};candidate:{id:string;sha256:string};
+};
 
 /** Stable across JSON key ordering, without evaluating candidate-owned objects. */
 export function canonicalVerificationJson(value:VerificationJson):string{

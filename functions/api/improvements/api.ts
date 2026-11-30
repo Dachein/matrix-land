@@ -4,11 +4,19 @@ import { createMateRuntimeServices } from '../mateRuntime/api.ts';
 import { createImprovementsApi } from './service.ts';
 import { createImprovementDeliveriesApi } from './deliveries.ts';
 import { createImprovementExecutionsApi } from './executions.ts';
+import {createImprovementVerificationApi} from './verification.ts';
+import {dispatchVerification} from './verificationDispatch.ts';
+import type {PagesContext} from '../env.ts';
 
 export function createImprovementsServices() {
   const { forumApi } = createForumServices();
   const { matePreviewSessionApi } = createMateRuntimeServices();
-  return { improvementExecutionsApi:createImprovementExecutionsApi({
+  return {improvementVerificationApi:{
+    ...createImprovementVerificationApi({resolveCurrentUser:resolveBoundPortalUser,enabled:context=>context.env.WORKSPACE_VERIFICATION_ENABLED==='1'}),
+    async execute(context:PagesContext,id:string,requestId:string){
+      const user=await resolveBoundPortalUser(context);return dispatchVerification(context,user.id,id,requestId);
+    }
+  }, improvementExecutionsApi:createImprovementExecutionsApi({
     resolveCurrentUser:resolveBoundPortalUser,
     runtime:(context,reference,action,input)=>matePreviewSessionApi.improvementTask(context,reference,action,input)
   }), improvementDeliveriesApi: createImprovementDeliveriesApi({

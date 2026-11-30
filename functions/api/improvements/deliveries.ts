@@ -3,6 +3,7 @@ import type { PagesContext } from '../env.ts';
 import { HttpError, requireDb } from '../http.ts';
 import { body, requestKey } from './service.ts';
 import { requireSourceModule } from './sources.ts';
+import {deliveryVerification} from './verificationEvidence.ts';
 
 type Row = { id: string; task_id: string; signal_id: string; revision: number; kind: Exclude<DeliveryState,'draft'>; delivery_id: string; payload_json: string; input_json: string; actor_kind: string; created_at: string };
 type Dependencies = {
@@ -52,9 +53,12 @@ export function createImprovementDeliveriesApi(deps: Dependencies) {
     const id = crypto.randomUUID(), now = new Date().toISOString();
     let kind: Row['kind'] = 'submitted', deliveryId: string = id, payload: unknown;
     let verifiedRun: DeliveryRun | null = null;
+    let verifiedVerification:Awaited<ReturnType<typeof deliveryVerification>>['evidence']=null;
+    let acceptedSuiteId:string|null=null;
     if ('report' in data) {
       if (latest && !['rejected','reopened'].includes(latest.kind)) throw new HttpError(409,'delivery_review_required');
-      payload = {report:data.report,run:await run(context,data.report.run)};
+      const verification=await deliveryVerification(db,user.id,task.id,data.report.verification);
+      payload = {report:data.report,run:await run(context,data.report.run),verification:verification.evidence};
     } else {
       if (!latest || latest.delivery_id !== data.deliveryId) throw new HttpError(409,'delivery_changed');
       if (data.decision === 'reopened' ? latest.kind !== 'accepted' : latest.kind !== 'submitted') throw new HttpError(409,'delivery_state_conflict');
@@ -64,9 +68,13 @@ export function createImprovementDeliveriesApi(deps: Dependencies) {
         const currentRun = await run(context,report.run);
         if (currentRun && currentRun.status !== 'completed') throw new HttpError(409,'delivery_run_incomplete');
         verifiedRun = currentRun;
+        const verification=await deliveryVerification(db,user.id,task.id,report.verification);
+        acceptedSuiteId=verification.currentSuiteId;
+        if((verification.currentSuiteId&&!verification.evidence)||(verification.evidence&&(!verification.current||verification.evidence.result?.outcome!=='passed')))throw new HttpError(409,'delivery_verification_required');
+        verifiedVerification=verification.evidence;
       }
       kind = data.decision; deliveryId = data.deliveryId;
-      payload = {reason:data.reason,confirmed:true,verifiedRun};
+      payload = {reason:data.reason,confirmed:true,verifiedRun,verifiedVerification};
     }
     // The head revision is checked inside the atomic insert as well as above.
     // No external side effect is initiated by a delivery or review record.
@@ -75,7 +83,8 @@ export function createImprovementDeliveriesApi(deps: Dependencies) {
       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?
       WHERE COALESCE((SELECT MAX(revision) FROM improvement_delivery_events WHERE task_id=?),0)=?
       AND NOT EXISTS(SELECT 1 FROM improvement_merges WHERE source_signal_id=?)
-      ON CONFLICT DO NOTHING`).bind(id,signalId,task.id,user.id,data.baseRevision+1,kind,deliveryId,JSON.stringify(payload),input,key,deps.intake?.kind??'portal',JSON.stringify(deps.intake?.context??{}),now,task.id,data.baseRevision,signalId).run();
+      AND (?=0 OR COALESCE((SELECT id FROM improvement_verification_suites WHERE task_id=? ORDER BY revision DESC LIMIT 1),'')=?)
+      ON CONFLICT DO NOTHING`).bind(id,signalId,task.id,user.id,data.baseRevision+1,kind,deliveryId,JSON.stringify(payload),input,key,deps.intake?.kind??'portal',JSON.stringify(deps.intake?.context??{}),now,task.id,data.baseRevision,signalId,kind==='accepted'?1:0,task.id,acceptedSuiteId??'').run();
     const saved = await replay(db,user.id,key,task.id,input);
     if (!saved) throw new HttpError(409,'delivery_revision_conflict');
     return {eventId:saved.id,revision:saved.revision,replayed:saved.id!==id};
@@ -84,7 +93,8 @@ export function createImprovementDeliveriesApi(deps: Dependencies) {
     submit: (context: PagesContext,id: string) => append(context,id,false),
     review: (context: PagesContext,id: string) => append(context,id,true),
     async read(context: PagesContext,id: string): Promise<DeliveryView> {
-      const {db,task} = await owned(context,id), latest = await head(db,task.id);
+      const {db,task,user} = await owned(context,id), latest = await head(db,task.id);
+      const requirement=await deliveryVerification(db,user.id,task.id);
       const query = new URL(context.request.url).searchParams;
       const before = query.has('before') ? Number(query.get('before')) : 1000001;
       if (!Number.isInteger(before) || before < 1 || before > 1000001) throw new HttpError(400,'invalid_delivery_cursor');
@@ -97,10 +107,12 @@ export function createImprovementDeliveriesApi(deps: Dependencies) {
         const {report} = JSON.parse(row.payload_json) as {report:DeliveryReport};
         let current: DeliveryRun | null = null, available = true;
         try { current = await run(context,report.run); } catch { available = false; }
-        delivery = {id:row.id,report,createdAt:row.created_at,actorKind:row.actor_kind,run:current,runAvailable:available};
+        let verification:Awaited<ReturnType<typeof deliveryVerification>>['evidence']=null,verificationAvailable=true,verificationCurrent=false;
+        try{const observed=await deliveryVerification(db,user.id,task.id,report.verification);verification=observed.evidence;verificationCurrent=observed.current;}catch{verificationAvailable=false;}
+        delivery = {id:row.id,report,createdAt:row.created_at,actorKind:row.actor_kind,run:current,runAvailable:available,verification,verificationAvailable,verificationCurrent};
       }
       const events = (rows.results??[]).slice(0,20).map(row=>({id:row.id,revision:row.revision,kind:row.kind,deliveryId:row.delivery_id,actorKind:row.actor_kind,createdAt:row.created_at,...(row.kind!=='submitted'?{reason:JSON.parse(row.payload_json).reason as string}:{})}));
-      return {revision:latest?.revision??0,state:latest?.kind??'draft',currentDeliveryId:latest?.delivery_id??null,readOnly:Boolean(task.merged),delivery,events,nextBefore:(rows.results??[]).length>20?events.at(-1)!.revision:null};
+      return {revision:latest?.revision??0,state:latest?.kind??'draft',currentDeliveryId:latest?.delivery_id??null,readOnly:Boolean(task.merged),verificationRequired:!!requirement.currentSuiteId,delivery,events,nextBefore:(rows.results??[]).length>20?events.at(-1)!.revision:null};
     }
   };
 }

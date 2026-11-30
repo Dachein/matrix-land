@@ -3,6 +3,8 @@ export const SUPPORTED_AGENTS = ["workbuddy", "claude-code", "codex", "cursor"] 
 export type SupportedAgent = typeof SUPPORTED_AGENTS[number];
 
 export interface Env {
+  WORKSPACE_VERIFICATION_ENABLED?: string;
+  VERIFICATION_LOADER?: WorkerLoader;
   WORKSPACE_MODULES_JSON?: string;
   PLATFORM_BRAND_JSON?: string;
   AI?: Ai;

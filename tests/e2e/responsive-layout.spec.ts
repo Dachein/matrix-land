@@ -172,3 +172,25 @@ async function expectNoHorizontalOverflow(locator: Locator) {
     page: document.documentElement.scrollWidth - document.documentElement.clientWidth
   }))).toEqual({ panel: 0, page: 0 });
 }
+
+test('a mobile map link opens the selected observation below the fixed header', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.addInitScript(() => localStorage.setItem('workspace-ai:locale','en'));
+  await mockPortalApis(page);
+  const observedAt = '2026-11-30T00:00:00.000Z';
+  const ref = objectRef({kind:'release_observation',id:'observation-one'});
+  const applications = Array.from({length:25},(_,index)=>({
+    ref:objectRef({kind:'app',id:`app-${index}`}), kind:'app' as const, title:`Application ${index}`,
+    status:'published', source:'apps' as const, observedAt
+  }));
+  await page.route(/\/api\/data-map\?/,route=>route.fulfill({json:{schemaVersion:1,objects:applications,nextCursor:null} satisfies MapPage}));
+  await page.route(/\/api\/data-map\/object\?/,route=>route.fulfill({json:{
+    schemaVersion:1,object:{ref,kind:'release_observation',title:'Version 1.2',status:'improved',source:'core',observedAt},
+    neighbors:[],edges:[],incomplete:false
+  } satisfies MapDetail}));
+  await page.goto('/data-map?'+new URLSearchParams({ref}));
+  const selection = page.getByRole('heading',{name:'Version 1.2',exact:true});
+  await expect(selection).toBeFocused();
+  await expectInsideViewport(selection);
+  expect(await selection.evaluate(element=>element.getBoundingClientRect().top>=document.querySelector('.portal-mobile-header')!.getBoundingClientRect().bottom)).toBe(true);
+});

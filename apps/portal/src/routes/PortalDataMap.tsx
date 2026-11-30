@@ -25,10 +25,17 @@ function MapObjects({active,initialRef,onOpenModel}:{active:boolean;initialRef?:
  const[loading,setLoading]=useState(false),[detailLoading,setDetailLoading]=useState(false),[error,setError]=useState<unknown>(),[detailError,setDetailError]=useState<unknown>();
  const[after,setAfter]=useState<string>(),[revision,setRevision]=useState(0),[input,setInput]=useState(initialRef??''),[inputError,setInputError]=useState(false);
  const epoch=useRef(0);
+ const detailPane=useRef<HTMLDivElement>(null),detailHeading=useRef<HTMLHeadingElement>(null),openedInitial=useRef(false);
  useEffect(()=>{if(active)setRevision(v=>v+1);},[active]);
  const message=(value:unknown)=>t(value instanceof DataMapError&&value.status===401?'map.error.auth':value instanceof DataMapError&&value.status===404?'map.error.missing':'map.error.general');
  useEffect(()=>{const controller=new AbortController();const version=++epoch.current;setLoading(true);setError(undefined);setPage(undefined);void api.list(kind,after,controller.signal,parent).then(data=>{if(version===epoch.current)setPage(data);}).catch(e=>{if(!controller.signal.aborted)setError(e);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[kind,after,revision,parent]);
  useEffect(()=>{setDetail(undefined);setDetailError(undefined);setDetailLoading(false);if(!selected)return;const controller=new AbortController();setDetailLoading(true);void api.detail(selected,controller.signal).then(data=>{if(!controller.signal.aborted)setDetail(data);}).catch(e=>{if(!controller.signal.aborted)setDetailError(e);}).finally(()=>{if(!controller.signal.aborted)setDetailLoading(false);});return()=>controller.abort();},[selected,revision]);
+ useEffect(()=>{
+  if(!initialRef||selected!==initialRef||openedInitial.current||loading||detailLoading||(!detail&&detailError===undefined))return;
+  openedInitial.current=true;
+  detailHeading.current?.focus({preventScroll:true});
+  detailPane.current?.scrollIntoView({block:'start'});
+ },[initialRef,selected,loading,detailLoading,detail,detailError]);
  function openReference(event:FormEvent){event.preventDefault();try{parseObjectRef(input.trim());setInputError(false);setSelected(input.trim());setRevision(v=>v+1);}catch{setInputError(true);}}
  const feedback=detail?.object.kind==='release_observation'?detail.neighbors.find(node=>node.kind==='feedback'):undefined;
  const outcome=(node:MapObject)=>deliveryLabel(node.status as ReleaseObservationInput['outcome']);
@@ -45,13 +52,13 @@ function MapObjects({active,initialRef,onOpenModel}:{active:boolean;initialRef?:
     {page&&<><p className="data-map-scope">{t('map.pageCount',{count:page.objects.length})}</p><ul className="data-map-list">{page.objects.map(item=><li key={item.ref}><button type="button" className="data-map-row" aria-pressed={selected===item.ref} onClick={()=>setSelected(item.ref)}><strong>{item.title}</strong><span>{t(`map.kind.${item.kind}`)}</span></button></li>)}</ul>{page.objects.length===0&&<p>{t(page.nextCursor?'map.continuePage':'map.empty')}</p>}<div className="data-map-actions">{after&&<Button onClick={()=>setAfter(undefined)}>{t('map.firstPage')}</Button>}{page.nextCursor&&<Button onClick={()=>setAfter(page.nextCursor!)}>{t('map.nextPage')}</Button>}</div></>}
     <form className="data-map-reference" onSubmit={openReference}><FormField label={t('map.openRef')}><TextInput value={input} onChange={e=>setInput(e.target.value)} placeholder="ml:v1:app:…" maxLength={600}/></FormField><Button type="submit">{t('map.open')}</Button>{inputError&&<p role="alert">{t('map.invalidRef')}</p>}</form>
    </aside>
-   <div className="data-map-detail" aria-live="polite">
+   <div className="data-map-detail" aria-live="polite" ref={detailPane}>
     {!selected&&<EmptyState title={t('map.select')} description={t('map.selectHelp')}/>}
     {detailLoading&&<p role="status">{t('map.loading')}</p>}
     {detailError!==undefined&&<FeedbackNotice tone="error">{message(detailError)}</FeedbackNotice>}
     {detail&&<>
-     <h2>{detail.object.title}</h2>
-     {detail.object.kind==='release_observation'&&<p className="data-map-scope">{observationCaption(detail.object)}</p>}
+     <h2 ref={detailHeading} tabIndex={initialRef?-1:undefined}>{detail.object.title}</h2>
+     {detail.object.kind==='release_observation'&&<p className="data-map-scope">{t('map.kind.release_observation')} · {observationCaption(detail.object)}</p>}
      <details className="data-map-provenance"><summary>{t('map.provenance')}</summary><dl><dt>{t('map.type')}</dt><dd>{t(`map.kind.${detail.object.kind}`)}</dd><dt>{t('map.reference')}</dt><dd><code>{detail.object.ref}</code></dd><dt>{t('map.source')}</dt><dd>{t(`map.source.${detail.object.source}`)}</dd><dt>{t('map.status')}</dt><dd>{detail.object.kind==='release_observation'?outcome(detail.object):detail.object.status||'—'}</dd><dt>{t('map.observed')}</dt><dd>{new Date(detail.object.observedAt).toLocaleString(locale)}</dd></dl></details>
      {detail.incomplete&&<FeedbackNotice tone="warning">{t('map.incomplete')}</FeedbackNotice>}
      {(detail.object.kind==='app'||detail.object.kind==='agent'||detail.object.kind==='ontology_model')&&<Button onClick={()=>{setParent(detail.object.ref);setKind(detail.object.kind==='app'?'app_version':detail.object.kind==='ontology_model'?'ontology_version':'agent_version');setAfter(undefined);setSelected(undefined);}}>{t('map.browseVersions')}</Button>}

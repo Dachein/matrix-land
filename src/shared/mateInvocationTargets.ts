@@ -21,4 +21,3 @@ function normalizeDepartmentPath(value: string) {
 function normalizeTargetValue(value: unknown) {
   return String(value ?? "").trim().toLowerCase();
 }
-

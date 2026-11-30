@@ -15,6 +15,7 @@ export type McpHandbookModule = {
 };
 
 export const MCP_HANDBOOK_MODULES: readonly McpHandbookModule[] = [
+  {id:"improvements",description:{en:"Turn authorized Agent feedback into private reports, testable proposals and consolidated work.",zhCN:"将已授权的 Agent 反馈转为私有事项、可验证提案和归并后的工作。"}},
   {
     id: "forum-hub",
     description: {

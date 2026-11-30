@@ -1,3 +1,4 @@
+import { callImprovementTool } from './execution/improvements.ts';
 import { callMailRuntime } from "./execution/clients/mail.ts";
 import { callKnowledgeWorkerJson, callKnowledgeWorkerRaw } from "./execution/clients/knowledge.ts";
 import { callAppsWorker, downloadCurrentAppsSource } from "./execution/clients/apps.ts";
@@ -153,6 +154,7 @@ export async function callMcpTool(
   requestId?: string,
   executionContext?: Pick<ExecutionContext, "waitUntil">
 ) {
+  if (['improvement_list','improvement_get','improvement_submit','improvement_propose','improvement_merge'].includes(name)) return callImprovementTool(name,args,env,principal,requestId);
   if (isRemovedPublicTool(name)) {
     throw new HttpError(404, "unknown_mcp_tool");
   }

@@ -8,6 +8,7 @@ import { useI18n } from '../../../../src/portal/i18n';
 import { improvementsClient as api, ImprovementError, type ImprovementDetail, type ImprovementInput, type ImprovementSignal } from '../../../../src/portal/improvements/api';
 import './improvements.css';
 import { ImprovementSources } from './ImprovementSources';
+import { ImprovementMerge } from './ImprovementMerge';
 
 function useErrorMessage() {
   const { t } = useI18n();
@@ -52,12 +53,12 @@ export function PortalImprovements() {
         {error !== undefined && <FeedbackNotice tone="error">{message(error)}</FeedbackNotice>}
         {!loading && error === undefined && !items.length && <EmptyState title={t('improve.empty')} description={t('improve.emptyHint')} actions={<Button onClick={() => setCreating(true)}>{t('improve.new')}</Button>} />}
         <ul>{items.map(item => <li key={item.id}><button type="button" className="improvement-row" aria-pressed={!creating && selected === item.id} onClick={() => { setCreating(false); setSelected(item.id); }}>
-          <strong>{item.title}</strong><span>{t(item.status === 'proposed' ? 'improve.proposed' : 'improve.received')} · {new Date(item.createdAt).toLocaleDateString(locale)}</span>
+          <strong>{item.title}</strong><span>{t(item.mergedInto ? 'improve.merged' : item.status === 'proposed' ? 'improve.proposed' : 'improve.received')} · {new Date(item.createdAt).toLocaleDateString(locale)}</span>
         </button></li>)}</ul>
         {cursor && <Button onClick={() => void more()} isLoading={moreBusy} disabled={loading}>{t('improve.more')}</Button>}
       </section>
       <section className="improvements-content" aria-label={t('improve.details')}>
-        {creating ? <FeedbackForm onSaved={saved} onCancel={() => setCreating(false)} /> : selected ? <ImprovementDetails key={selected} id={selected} onProposed={() => setItems(current => current.map(item => item.id === selected ? { ...item, status: 'proposed' } : item))} /> : <EmptyState title={t('improve.choose')} description={t('improve.chooseHint')} />}
+        {creating ? <FeedbackForm onSaved={saved} onCancel={() => setCreating(false)} /> : selected ? <ImprovementDetails key={selected} id={selected} candidates={items} onNavigate={setSelected} onMerged={targetId => {setSelected(targetId);setRevision(value => value + 1);}} onProposed={() => setItems(current => current.map(item => item.id === selected ? { ...item, status: 'proposed' } : item))} /> : <EmptyState title={t('improve.choose')} description={t('improve.chooseHint')} />}
       </section>
     </div>
   </section>;
@@ -90,7 +91,7 @@ function FeedbackForm({ onSaved, onCancel }: { onSaved(signal: ImprovementSignal
   </form>;
 }
 
-function ImprovementDetails({ id, onProposed }: { id: string; onProposed(): void }) {
+function ImprovementDetails({ id, onProposed, candidates, onNavigate, onMerged }: { id: string; onProposed(): void; candidates: ImprovementSignal[]; onNavigate(id:string):void; onMerged(id:string):void }) {
   const { t, locale } = useI18n(), message = useErrorMessage();
   const [detail, setDetail] = useState<ImprovementDetail>(), [revision, setRevision] = useState(0), [loading, setLoading] = useState(true), [error, setError] = useState<unknown>();
   const [objective, setObjective] = useState(''), [criteria, setCriteria] = useState(''), [busy, setBusy] = useState(false);
@@ -116,14 +117,17 @@ function ImprovementDetails({ id, onProposed }: { id: string; onProposed(): void
     {detail && <article>
       <p>{t(detail.signal.status === 'proposed' ? 'improve.proposed' : 'improve.received')}</p><h2>{detail.signal.title}</h2>
       <p className="improvement-copy">{detail.signal.description}</p>
+      <p>{t('improve.intake.label')} · {t(`improve.intake.${detail.signal.intakeKind}`)}</p>
+      {detail.signal.mergedInto && <FeedbackNotice tone="info" actions={<Button onClick={() => onNavigate(detail.signal.mergedInto!)}>{t('improve.merge.open')}</Button>}>{t('improve.merge.readOnly')}</FeedbackNotice>}
       <dl><dt>{t('improve.subject')}</dt><dd>{t(`improve.subject.${detail.signal.subjectType}`)}{detail.signal.subjectType !== 'workspace' && <> · {detail.signal.subjectId}</>}</dd></dl>
-      {detail.task ? <section><h3>{t('improve.task')}</h3><p>{t('improve.draftHint')}</p><h4>{t('improve.objective')}</h4><p className="improvement-copy">{detail.task.objective}</p><h4>{t('improve.criteria')}</h4><p className="improvement-copy">{detail.task.acceptanceCriteria}</p></section> : <form className="improvement-form" onSubmit={event => void propose(event)}>
+      {detail.task ? <section><h3>{t('improve.task')}</h3><p>{t('improve.draftHint')}</p><h4>{t('improve.objective')}</h4><p className="improvement-copy">{detail.task.objective}</p><h4>{t('improve.criteria')}</h4><p className="improvement-copy">{detail.task.acceptanceCriteria}</p></section> : detail.signal.mergedInto ? null : <form className="improvement-form" onSubmit={event => void propose(event)}>
         <h3>{t('improve.propose')}</h3><p>{t('improve.draftHint')}</p>
         <FormField label={t('improve.objective')} required><TextArea rows={3} maxLength={4000} value={objective} disabled={busy} onChange={e => setObjective(e.target.value)} /></FormField>
         <FormField label={t('improve.criteria')} description={t('improve.criteriaHint')} required><TextArea rows={3} maxLength={4000} value={criteria} disabled={busy} onChange={e => setCriteria(e.target.value)} /></FormField>
         <Button type="submit" variant="primary" isLoading={busy} disabled={loading || !objective.trim() || !criteria.trim()}>{t('improve.propose')}</Button>
       </form>}
-      <ImprovementSources signalId={id} sources={detail.sources} onAttached={() => setRevision(value => value + 1)} />
+      <ImprovementSources readOnly={Boolean(detail.signal.mergedInto)} signalId={id} sources={detail.sources} onAttached={() => setRevision(value => value + 1)} />
+      <ImprovementMerge detail={detail} candidates={candidates} onNavigate={onNavigate} onMerged={onMerged} />
       <section><h3>{t('improve.history')}</h3><ol className="improvement-history">{detail.events.map(event => <li key={event.id}><strong>{t(event.kind === 'task.proposed' ? 'improve.event.proposed' : event.kind === 'source.attached' ? 'improve.event.source' : 'improve.event.received')}</strong><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString(locale)}</time></li>)}</ol></section>
     </article>}
   </>;

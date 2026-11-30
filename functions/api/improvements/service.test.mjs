@@ -11,6 +11,7 @@ function fixture(t, overrides = {}) {
   const migration = readFileSync(new URL('../../../schemas/core/0004_improvements.sql',import.meta.url),'utf8');
   sql.exec(migration); sql.exec(migration);
   sql.exec(readFileSync(new URL('../../../schemas/core/0005_improvement_sources.sql',import.meta.url),'utf8'));
+  sql.exec(readFileSync(new URL('../../../schemas/core/0006_improvement_intake_merges.sql',import.meta.url),'utf8'));
   const db = {
     prepare(query) {
       return { bind(...args) {
@@ -58,7 +59,7 @@ test('authors cannot list, read or propose against another author feedback',asyn
 });
 test('authentication is required before all operations',async t=>{
  const {api,ctx}=fixture(t);
- for (const method of ['list','create','detail','propose','attachSource','readSource']) await assert.rejects(()=>api[method](ctx('',feedback),'unknown'),{status:401});
+ for (const method of ['list','create','detail','propose','attachSource','readSource','merge']) await assert.rejects(()=>api[method](ctx('',feedback),'unknown'),{status:401});
 });
 test('idempotency key conflicts preserve original content; keys are author scoped',async t=>{
  const {api,ctx}=fixture(t); await api.create(ctx('alice',feedback));
@@ -183,4 +184,58 @@ test('disabling a source module blocks attachment and snapshot reads before cont
  await assert.rejects(()=>api.attachSource(disabled,signal.id),{status:404});
  await assert.rejects(()=>api.readSource(disabled,signal.id,source.id),{status:404});
  assert.equal(calls,1);
+});
+
+test('merge preserves original reports, drafts and sources while groups follow one canonical root',async t=>{
+ const {api,ctx}=fixture(t,{resolveSource:async()=>({title:'Source',content:'Evidence'})});
+ const a=(await api.create(ctx('alice',feedback,'merge-key-a'))).signal;
+ const b=(await api.create(ctx('alice',feedback,'merge-key-b'))).signal;
+ const c=(await api.create(ctx('alice',feedback,'merge-key-c'))).signal;
+ await api.propose(ctx('alice',proposal),a.id);
+ const {source}=await api.attachSource(ctx('alice',{kind:'forum_topic',topicId:'topic-one'}),a.id);
+ const first=await api.merge(ctx('alice',{targetId:b.id,reason:'Same underlying failure'}),a.id);assert.equal(first.replayed,false);
+ assert.equal((await api.merge(ctx('alice',{targetId:b.id,reason:'Same underlying failure'}),a.id)).replayed,true);
+ await api.merge(ctx('alice',{targetId:c.id,reason:'Consolidate the group'}),b.id);
+ const original=await api.detail(ctx(),a.id);assert.equal(original.signal.mergedInto,c.id);assert.equal(original.merge.originalTargetId,b.id);
+ assert.equal(original.task.objective,proposal.objective);assert.equal(original.sources[0].id,source.id);
+ assert.equal((await api.readSource(ctx(),a.id,source.id)).snapshot.content,'Evidence');
+ assert.equal((await api.detail(ctx(),c.id)).mergedReports.length,2);
+ assert.equal((await api.detail(ctx(),b.id)).mergedReports.length,0);
+ assert.equal((await api.merge(ctx('alice',{targetId:b.id,reason:'Same underlying failure'}),a.id)).merge.targetId,c.id);
+});
+test('merge rejects cross-user targets, cycles, self merges and changed retries without losing reports',async t=>{
+ const {api,ctx}=fixture(t);const a=(await api.create(ctx('alice',feedback))).signal;
+ const b=(await api.create(ctx('alice',feedback,'second-key'))).signal;
+ const other=(await api.create(ctx('bob',feedback))).signal;
+ await assert.rejects(()=>api.merge(ctx('alice',{targetId:other.id,reason:'Duplicate'}),a.id),{status:404});
+ await assert.rejects(()=>api.merge(ctx('bob',{targetId:b.id,reason:'Duplicate'}),a.id),{status:404});
+ await assert.rejects(()=>api.merge(ctx('alice',{targetId:a.id,reason:'Duplicate'}),a.id),{status:400});
+ await api.merge(ctx('alice',{targetId:b.id,reason:'Duplicate'}),a.id);
+ await assert.rejects(()=>api.merge(ctx('alice',{targetId:a.id,reason:'Reverse'}),b.id),{status:409});
+ await assert.rejects(()=>api.merge(ctx('alice',{targetId:b.id,reason:'Changed'}),a.id),{status:409});
+ await assert.rejects(()=>api.propose(ctx('alice',proposal),a.id),{status:409});
+ await assert.rejects(()=>api.attachSource(ctx('alice',{kind:'forum_topic',topicId:'topic-one'}),a.id),{status:409});
+ assert.equal((await api.list(ctx())).signals.length,2);
+});
+test('merge transaction rollback leaves both existing group links and new source intact',async t=>{
+ const {api,ctx,sql}=fixture(t);const a=(await api.create(ctx('alice',feedback,'roll-key-a'))).signal;
+ const b=(await api.create(ctx('alice',feedback,'roll-key-b'))).signal;
+ const c=(await api.create(ctx('alice',feedback,'roll-key-c'))).signal;
+ await api.merge(ctx('alice',{targetId:b.id,reason:'Duplicate'}),a.id);
+ sql.exec("CREATE TRIGGER reject_merge_update BEFORE UPDATE ON improvement_merges BEGIN SELECT RAISE(ABORT,'merge storage failure'); END;");
+ await assert.rejects(()=>api.merge(ctx('alice',{targetId:c.id,reason:'Duplicate'}),b.id),/merge storage failure/);
+ assert.equal((await api.detail(ctx(),a.id)).signal.mergedInto,b.id);
+ assert.equal((await api.detail(ctx(),b.id)).signal.mergedInto,null);
+});
+test('merges enforce the 100-report group limit and root state atomically',async t=>{
+ const {api,ctx,sql,db}=fixture(t);const root=(await api.create(ctx('alice',feedback,'group-root'))).signal;
+ for(let i=0;i<99;i++){const other=(await api.create(ctx('alice',feedback,`group-${String(i).padStart(4,'0')}`))).signal;await api.merge(ctx('alice',{targetId:root.id,reason:'Duplicate'}),other.id);}
+ const extra=(await api.create(ctx('alice',feedback,'extra-key'))).signal;
+ await assert.rejects(()=>api.merge(ctx('alice',{targetId:root.id,reason:'Duplicate'}),extra.id),{status:409});
+ assert.equal((await api.detail(ctx(),root.id)).mergedReports.length,99);
+ const target=(await api.create(ctx('alice',feedback,'race-target'))).signal;
+ const batch=db.batch;let intercept=true;
+ db.batch=async statements=>{if(intercept){intercept=false;sql.prepare('INSERT INTO improvement_merges(id,source_signal_id,target_signal_id,original_target_id,author_user_id,reason,created_at) VALUES(?,?,?,?,?,?,?)').run(crypto.randomUUID(),extra.id,target.id,target.id,'alice','Concurrent merge',new Date().toISOString());}return batch(statements);};
+ await assert.rejects(()=>api.propose(ctx('alice',proposal),extra.id),{status:409});
+ assert.equal((await api.detail(ctx(),extra.id)).task,null);
 });

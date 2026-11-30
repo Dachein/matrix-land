@@ -22,6 +22,7 @@ export const DEFAULT_MCP_SCOPES = [
 
 export const SUPPORTED_MCP_SCOPES = [
   ...DEFAULT_MCP_SCOPES,
+  "workspace:improvements:read", "workspace:improvements:write",
   "workspace:market:read"
 ];
 

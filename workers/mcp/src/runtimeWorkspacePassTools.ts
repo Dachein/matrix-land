@@ -14,6 +14,7 @@ export type RuntimeWorkspacePassToolDefinition = McpToolDefinition & {
 };
 
 const READ_TOOLS = new Set([
+  "improvement_read",
   "mail_list", "mail_get", "mail_get_attachment",
   "models_list",
   "tools_web_search",
@@ -35,6 +36,7 @@ const READ_TOOLS = new Set([
 ]);
 
 const WRITE_TOOLS = new Map<string, RuntimeWorkspacePassRisk>([
+  ["improvement_submit", "medium"], ["improvement_propose", "medium"], ["improvement_merge", "medium"],
   ["mail_update", "medium"],
   ["mail_send", "high"], ["mail_reply", "high"],
   ["forum_write", "high"],

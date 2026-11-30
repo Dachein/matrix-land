@@ -1,3 +1,4 @@
+import {receiveRuntimeFailureRequest} from './execution/runtimeFailureIntake.ts';
 import { missingConfiguration } from "../../../src/shared/requiredConfiguration.ts";
 import { assertScope, resolvePrincipal } from "./auth.ts";
 import { getMateArtifact, mateArtifactContentDisposition } from "../../../src/shared/mateArtifacts.ts";
@@ -95,6 +96,12 @@ export async function handleWorkspaceMcpWorkerRequest(
 
     if (request.method === "POST" && path === "/mcp") {
       return await handleMcpRequest(request, env, requestId, executionContext);
+    }
+
+    if(path==='/internal/runtime/events/run-failed'){
+      assertRuntimeServiceRequest(request,env);
+      if(request.method!=='POST')throw new HttpError(405,'method_not_allowed');
+      return json(await receiveRuntimeFailureRequest(request,env),{headers:{'Cache-Control':'private, no-store'}});
     }
 
     if (request.method === "GET" && path === "/internal/runtime/workspace-pass/tools") {

@@ -35,3 +35,14 @@ test('source API uses scoped endpoints and forwards cancellation without accepti
  assert.equal(calls[0].url,'/api/improvements/report%2Fone/sources');assert.deepEqual(JSON.parse(calls[0].body),reference);
  assert.equal(calls[1].url,'/api/improvements/report%2Fone/sources/source%3Ftwo');assert.equal(calls[1].signal,controller.signal);
 });
+
+test('automatic intake uses scoped policy requests and an explicit stable confirmation',async t=>{
+ const {automaticIntakeClient,isAutomaticFailure}=await import('./api.ts');const original=globalThis.fetch;t.after(()=>globalThis.fetch=original);const calls=[];
+ globalThis.fetch=async(url,init)=>{calls.push({url,...init});return Response.json({policy:{revision:1,enabled:true,locale:'en',enabledSince:'2026-11-30T00:00:00Z'},runtimeAvailable:true});};
+ const controller=new AbortController(),input={enabled:true,locale:'en',baseRevision:0,confirmed:true};
+ await automaticIntakeClient.read(controller.signal);await automaticIntakeClient.update(input,'policy-retry-key',controller.signal);
+ assert.equal(calls[0].url,'/api/improvements/automatic-intake');assert.equal(calls[0].credentials,'same-origin');assert.equal(calls[0].signal,controller.signal);
+ assert.equal(calls[1].headers['Idempotency-Key'],'policy-retry-key');assert.deepEqual(JSON.parse(calls[1].body),input);assert.equal(calls[1].signal,controller.signal);
+ assert.equal(isAutomaticFailure({intakeKind:'runtime',intakeContext:'{"eventKind":"runtime.run.failed"}'}),true);
+ for(const signal of [{intakeKind:'portal',intakeContext:'{"eventKind":"runtime.run.failed"}'},{intakeKind:'runtime',intakeContext:'invalid'},{intakeKind:'runtime',intakeContext:'{}'}])assert.equal(isAutomaticFailure(signal),false);
+});

@@ -153,3 +153,15 @@ test('installation preserves official language across plan, runtime and upgrade 
  assert.equal((await buildPlan(plan.config,root,{upgrade:true})).config.brand.defaultLocale,'en');
  assert.throws(()=>resolveConfig({...example,brand:{...example.brand,defaultLocale:'de'}}),/invalid_platform_locale/);
 });
+
+test('enabled Runtime receives a minute cron only after staging, with both event service bindings',async t=>{
+ const root=await fixture(t),plan=await buildPlan({...example,modules:['mate','studio','connections','mail'],models:{mode:'existing',baseUrl:'https://models.example.com',teamId:'test',models:['test'],maxBudget:100,provisioningSecretRef:'env:TEST_ADMIN',serviceSecretRef:'env:TEST_SERVICE'}},root);
+ const state={resources:Object.fromEntries(plan.resources.map(r=>[`${r.kind}:${r.key}`,{name:r.name,id:`test-${r.key}`}]))};
+ const runtime=renderWorker('mate',plan,state,root),mcp=renderWorker('mcp',plan,state,root),staging=renderWorker('mate',plan,state,root,{stage:true});
+ assert.deepEqual(runtime.triggers,{crons:['* * * * *']});assert.equal(staging.triggers,undefined);
+ assert.equal(runtime.services.find(binding=>binding.binding==='WORKSPACE_MCP_SERVICE').service,`${plan.installationId}-mcp`);
+ assert.equal(mcp.services.find(binding=>binding.binding==='MATE_RUNTIME').service,`${plan.installationId}-mate`);
+ assert.equal(runtime.vars.APPS_ORG_ID,plan.installationId);
+ assert.equal(runtime.d1_databases.find(binding=>binding.binding==='RUNTIME_DB').migrations_dir,resolve(root,'schemas/mate'));
+ const basic=await buildPlan(example,root);assert.equal(basic.services.includes('mate'),false);
+});

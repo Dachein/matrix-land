@@ -23,6 +23,7 @@ export function renderWorker(name,plan,state,root,{stage=false}={}){
  if(name==='mate'){config.ai={binding:'AI'};config.images={binding:'IMAGES'};config.browser={binding:'BROWSER'};}
  if(name==='knowledge')config.queues={producers:[{binding:'KNOWLEDGE_INDEX_QUEUE',queue:state.resources['queue:knowledge-index'].name}],...(stage?{}:{consumers:[{queue:state.resources['queue:knowledge-index'].name,max_batch_size:5,max_retries:5,dead_letter_queue:state.resources['queue:knowledge-index-dlq'].name}]})};
  if(name==='stream')config.stream={binding:'STREAM'};
+ if(name==='mate'&&!stage)config.triggers={crons:['* * * * *']};
  if(name==='gateway'&&!stage)config.triggers={crons:['*/10 * * * *','0 16 * * *']};
  if(name==='backup'){config.workflows=[{name:`${c.installationId}-backup`,binding:'BACKUP_WORKFLOW',class_name:'AppBackupWorkflow'}];if(!stage)config.triggers={crons:['*/5 * * * *']};}
  return config;

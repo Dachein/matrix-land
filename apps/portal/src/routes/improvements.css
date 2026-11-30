@@ -24,3 +24,6 @@
 .improvement-source-card time { color: var(--portal-muted); font-size: 12px; }
 .improvement-source-snapshot { margin-top: 16px; }
 .improvement-sources > form { margin-top: 24px; }
+.improvement-automatic { margin-block: 24px 32px; padding-block: 16px; border-block: 1px solid var(--portal-line); }
+.improvement-automatic > summary { cursor: pointer; font-weight: 600; }
+.improvement-automatic > .improvement-form { margin-top: 20px; }

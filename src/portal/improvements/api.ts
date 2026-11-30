@@ -42,3 +42,19 @@ export function topicIdFromInput(value: string, origin: string): string {
     return match?.[1] ?? '';
   } catch { return ''; }
 }
+
+export type AutomaticIntakeView = {
+  policy: {revision:number;enabled:boolean;locale:'en'|'zh-CN';enabledSince:string|null};
+  runtimeAvailable:boolean;
+};
+export type AutomaticIntakeInput = {enabled:boolean;locale:'en'|'zh-CN';baseRevision:number;confirmed:true};
+export const automaticIntakeClient = {
+  read:(signal?:AbortSignal)=>request<AutomaticIntakeView>('/automatic-intake',{signal}),
+  update:(input:AutomaticIntakeInput,key:string,signal?:AbortSignal)=>request<AutomaticIntakeView>('/automatic-intake',{
+    method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(input),signal
+  })
+};
+export function isAutomaticFailure(signal:Pick<ImprovementSignal,'intakeKind'|'intakeContext'>) {
+  if(signal.intakeKind!=='runtime')return false;
+  try{return JSON.parse(signal.intakeContext)?.eventKind==='runtime.run.failed';}catch{return false;}
+}

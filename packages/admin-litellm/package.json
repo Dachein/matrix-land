@@ -1,18 +1,47 @@
 {
   "name": "@matrixland/admin-litellm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
-  "files": ["src", "README.md"],
+  "files": [
+    "src",
+    "test",
+    "tsconfig.json",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/plugin.ts",
     "./client": "./src/client.ts",
-    "./types": "./src/clientTypes.ts"
+    "./types": "./src/clientTypes.ts",
+    "./ui": "./src/ui/index.ts",
+    "./ui.css": "./src/ui/styles.css"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test --experimental-strip-types test/*.test.mjs"
   },
-  "devDependencies": { "typescript": "^5.8.0" },
-  "engines": { "node": ">=22.18.0" }
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "lucide-react": "^0.468.0",
+    "esbuild": "^0.28.2"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "lucide-react": "^0.468.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "lucide-react": {
+      "optional": true
+    }
+  }
 }

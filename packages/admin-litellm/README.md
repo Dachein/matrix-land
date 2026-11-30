@@ -1,8 +1,8 @@
 # LiteLLM administration plugin
 
-`@matrixland/admin-litellm` owns token inventory and lifecycle operations, user allocations, budget propagation, bounded usage aggregation/export and a typed browser client. API version 1 is mounted at `/api/admin/plugins/litellm/v1`. The existing Portal management page uses this client; its React panels still belong to Portal and are not yet an independently distributed UI package.
+`@matrixland/admin-litellm` owns token inventory and lifecycle operations, user allocations, budget propagation, bounded usage aggregation/export and a typed browser client. API version 1 is mounted at `/api/admin/plugins/litellm/v1`. Version 0.2.0 also owns the React page, panels, dialogs, state controller, English/Chinese copy and scoped layout stylesheet. Portal mounts the package through a small host adapter.
 
-The package has no Portal imports, Cloudflare globals, database driver or access to environment credentials. It can be copied out of this repository and developed using Node 22.18+ and TypeScript. Run `npm install`, `npm run typecheck` and `npm test` in this directory. This is a source TypeScript package for bundlers or Node's type stripping; no npm publication is implied.
+The package has no Portal imports, Cloudflare globals, database driver or access to environment credentials. It can be copied out of this repository and developed using Node 22.18+ and TypeScript. Run `npm install`, `npm run typecheck` and `npm test` in this directory. This is a source TypeScript package: the service/client run with Node's type stripping; the React UI requires a TSX-capable bundler and the declared React/Lucide peers. No npm publication is implied.
 
 ## Host integration
 
@@ -24,4 +24,20 @@ The legacy `/api/llm-gateway/admin/*` endpoints remain compatible through the sa
 
 This is a trusted, statically registered in-process plugin. Its manifest documents capabilities; it is not a sandbox, independent permission grant, remote code loader, marketplace, or hot-install mechanism. Administrators retain the existing management role. Installing source code does not activate models, create keys or grant a connection new access.
 
-Independent UI distribution, per-capability delegation, install/uninstall lifecycle, independent deployments and the Entra adapter remain separate roadmap work. Tests exercise the browser client against the service, missing/member authorization, provider mutation dispatch, usage/export and loading the source package outside the repository.
+Per-capability delegation, install/uninstall lifecycle, independent deployments and the Entra adapter remain separate roadmap work. The source UI can be developed independently but is currently bundled and deployed with the host. Tests exercise the browser client against the service, missing/member authorization, provider mutation dispatch, usage/export and loading the source package outside the repository.
+
+## UI integration
+
+Import `LiteLlmAdminPage` and `LiteLlmUiHost` from `@matrixland/admin-litellm/ui`, and import `@matrixland/admin-litellm/ui.css` once in the host bundle. Supply:
+
+- `locale`: `en` or `zh-CN`. Plugin copy is packaged and does not depend on a Portal i18n provider. Shared phrases are intentionally self-contained for other hosts.
+- `role` and `sessionKey` from the host's authenticated session. Include organization and identity in the key for multi-tenant hosts. Changing the key remounts all UI state; non-admin roles never mount the controller. This is a display boundary; the API must authorize every request.
+- `section` (`tokens`, `allocations`, `usage`) and `onSectionChange`. The host owns URL routing. `host.usageHref` supplies the link to the usage route.
+- `host.components`: accessible buttons, fields, listbox, modal, page heading, section selector, feedback and loading components, typed by `LiteLlmUiComponents`. Keep component identities stable. The modal must manage focus and Escape. The listbox must support keyboard navigation. The MatrixLand adapter uses the existing shared design system, including orange underline focus feedback.
+- `host.fetcher`: authenticated same-origin transport for the versioned plugin API. The service owns provider credentials. The UI never receives management secrets.
+- `host.cache`: session-scoped memory reads and prefix invalidation. Cache keys include the supplied session boundary; clear the cache on logout and tenant changes. Force-refresh must bypass cached values. Mutations and failed reads invalidate the boundary; a failed refresh clears displayed inventory and open editors, so navigation cannot restore stale cached data.
+- `host.download`: navigation to an authorized export URL returned by the service.
+
+The layout CSS is scoped to `[data-litellm-admin]` and uses the MatrixLand `--portal-*` / `--fw-*` theme tokens. A different host supplies equivalent tokens and primitive styles, or its own theme. The package does not import Portal CSS, route types, identity contexts, global caches, or database drivers. The MatrixLand adapter lives in `apps/portal/src/admin/gateway/uiHost.tsx`; `PortalAdminGateway.tsx` only passes session, locale and route state.
+
+`test/ui.test.mjs` copies the source to a temporary directory outside the repository, bundles it with only declared peer dependencies, rejects application-file dependencies and renders it with a separate host. It covers role denial, loading, both locales, token editing, usage/allocations and translation placeholders. Browser acceptance additionally exercises real UI events against the actual plugin service with a synthetic provider; it does not certify a live LiteLLM installation.

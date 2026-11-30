@@ -4,11 +4,13 @@ import path from "node:path";
 const rootDir = process.cwd();
 const appDirs = [
   path.join(rootDir, "src", "portal"),
-  path.join(rootDir, "apps", "portal", "src")
+  path.join(rootDir, "apps", "portal", "src"),
+  path.join(rootDir, "packages", "admin-litellm", "src", "ui")
 ];
 const sourceDirs = [
   path.join(rootDir, "src"),
-  path.join(rootDir, "apps", "portal", "src")
+  path.join(rootDir, "apps", "portal", "src"),
+  path.join(rootDir, "packages", "admin-litellm", "src", "ui")
 ];
 const resourcePaths = {
   en: path.join("src", "portal", "i18n", "resources.en.ts"),
@@ -18,6 +20,8 @@ const resourcePaths = {
   zhCN: path.join("src", "portal", "i18n", "resources.zh-CN.ts")
 };
 const resourcePathSet = new Set(Object.values(resourcePaths));
+// The independent plugin checks its own two-locale resources in test/ui.test.mjs.
+resourcePathSet.add(path.join("packages", "admin-litellm", "src", "ui", "messages.ts"));
 const classificationPath = path.join("scripts", "frontend-i18n-classifications.json");
 const jsonOutput = process.argv.includes("--json");
 

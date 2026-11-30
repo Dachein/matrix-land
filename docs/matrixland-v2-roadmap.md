@@ -645,3 +645,13 @@ core `0014_ontology_reverse_dependencies.sql` 从已发布定义回填固定版�
 2026-11-30，[PR #28](https://github.com/Dachein/matrix-land/pull/28) 在提交 `b3ea0db2dae46c8eb9027f5e0c7ebbd1295e9c30` 的 [push](https://github.com/Dachein/matrix-land/actions/runs/46397542773) 和 [pull request](https://github.com/Dachein/matrix-land/actions/runs/46397568872) 检查通过后合入。本地全量测试 2,546 项通过，类型检查、构建、设计系统和 14 项 core 迁移的空库完整性检查通过。
 
 试用环境已部署 `8964025631c748d030e58be299804629bfc57f0c`。101 项线上核验通过，core 0014 迁移和三个触发器生效，索引与发布契约逐项比对一致。试用环境目前的跨模型固定引用数为 0，非空回填已在测试样例验证。新增入口匿名访问返回 401，Portal 构建匹配，独立官网和其他 Pages 部署未变。
+
+## Portal 窄屏布局与菜单验收
+
+首页头部和 Studio 工具栏按工作区的实际宽度重排。通用下拉框和 Studio 新建菜单按可见视口定位，能向上展开并在内部滚动。移动端折叠导航可用 Esc 关闭并恢复焦点，跨桌面和移动端断点时复位。宽文件预览在中等宽度上作为浮层打开，在宽屏并排时给工作区保留正文宽度。
+
+本地以中英文扫查 14 个页面和 6 种视口宽度，共 168 种组合，全部通过横向溢出检查。Chromium 和 WebKit 的 14 项定向浏览器用例通过。扩展测试中的引导、通知和个人资料共 5 个旧用例在基线和修复版上复现相同失败。
+
+2026-11-30，[PR #29](https://github.com/Dachein/matrix-land/pull/29) 在提交 `37f92274d92a5e81da446d0d263b066190dfd738` 的 [push](https://github.com/Dachein/matrix-land/actions/runs/46400251146) 和 [pull request](https://github.com/Dachein/matrix-land/actions/runs/46400262167) 检查通过后合入。本地全量测试 2,546 项、类型检查、构建及设计系统检查通过。
+
+试用工作台已部署 `d4f17713ec1ca053cc8e85cfaecb79ff6f30c345`。101 项发布核验通过，线上入口及 4 个相关资源与发布构建一致。已部署页面使用测试工作区数据复跑 8 项响应式用例，覆盖首屏重排、菜单定位和侧栏交互。

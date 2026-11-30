@@ -1,5 +1,6 @@
+import {isEntraLoginAvailable} from './entraAdmission.ts';
 import { withDefaultAgent } from "../identity/defaultAgent.ts";
-import { authPublicUrl, authPublicUrlFromRequest, getSessionTtlSeconds, isEntraAuthConfigured, issuer } from "../configuration.ts";
+import { authPublicUrl, authPublicUrlFromRequest, getSessionTtlSeconds, issuer } from "../configuration.ts";
 import { clearEmailOtpStateCookie, isEmailOtpConfigured, requireLoginEmailAllowed } from "../emailOtp.ts";
 import { json } from "../http.ts";
 import { userFromSessionPayload } from "../identity/users.ts";
@@ -14,7 +15,7 @@ import type { LoginConfirmationPayload } from "./types.ts";
 
 // Own session issuance and termination after identity confirmation.
 export async function readAuthSession(request: Request, env: Env, requestId: string) {
-  const entraLoginConfigured = isEntraAuthConfigured(env);
+  const entraLoginConfigured = await isEntraLoginAvailable(env);
   const configured = entraLoginConfigured || isEmailOtpConfigured(env);
   const sessionToken = cookieValue(request, "workspace_session");
 
@@ -82,6 +83,7 @@ export async function finishConfirmedLogin(request: Request, env: Env, input: {
     oid: input.identity.objectId,
     principalName: input.identity.principalName,
     authenticationMethod,
+    auth_time: Math.floor(Date.now() / 1000),
     authenticationSubject: input.authenticationSubject ?? input.identity.objectId,
     amr: [authenticationMethod],
     email: input.sessionUser.email ?? input.runtimeUser.email ?? "",

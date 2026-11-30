@@ -630,6 +630,8 @@ describe("custom email OTP login", () => {
     assert.equal(session.sub, user.id);
     assert.equal(session.email, user.email);
     assert.equal(session.authenticationMethod, "email_otp");
+    assert.ok(Number.isSafeInteger(session.auth_time));
+    assert.ok(Math.abs(Math.floor(Date.now() / 1000) - session.auth_time) <= 5);
     assert.deepEqual(session.amr, ["email_otp"]);
     assert.match(String(session.authenticationSubject), /^email-otp:/);
     assert.equal(session.role, "admin");

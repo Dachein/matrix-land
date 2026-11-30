@@ -1,8 +1,17 @@
 import type { TranslationResource } from "./resources";
 
 export const en: TranslationResource = {
+  "admin.plugins.entra.enabled": "Microsoft sign-in allowed",
+  "admin.plugins.entra.disabled": "Microsoft sign-in disabled",
+  "admin.plugins.entra.enable": "Enable Microsoft sign-in",
+  "admin.plugins.entra.disable": "Disable Microsoft sign-in",
+  "admin.plugins.entra.description": "Control new sign-ins and account linking through Microsoft Entra ID.",
+  "admin.plugins.entra.impact": "Disabling blocks new Microsoft sign-ins and invalidates pending authorizations. Existing sessions, account links, and configuration are retained. Re-enabling requires a new Microsoft authorization.",
+  "admin.plugins.entra.missingConfig": "Microsoft Entra tenant, application credentials, and callback settings must be configured through installation settings first.",
+  "admin.plugins.entra.fallbackUnavailable": "Email sign-in is not available. Configure and verify it before disabling Microsoft sign-in.",
+  "admin.plugins.entra.freshEmailRequired": "To disable Microsoft sign-in, sign out and sign in with your allowed email address and verification code, then return here within 15 minutes.",
   "admin.plugins.title": "Administration plugins",
-  "admin.plugins.subtitle": "Control access to administration features and review every change.",
+  "admin.plugins.subtitle": "Manage administration and identity plugins, and review every change.",
   "admin.plugins.description": "Manage LiteLLM tokens, allocations, and usage.",
   "admin.plugins.version": "Plugin version {version}",
   "admin.plugins.enabled": "Management allowed",

@@ -15,6 +15,7 @@ export type EmailOtpVerifyBody = {
 };
 
 export type OAuthStatePayload = {
+  providerRevision?: number;
   linkUserId?: string;
   typ?: string;
   state?: string;

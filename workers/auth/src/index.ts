@@ -1,3 +1,4 @@
+import {handleEntraLifecycle} from './login/entraLifecycle.ts';
 import { instanceOwnership, claimInstanceOwnership, transferInstanceOwnership } from "./login/ownership.ts";
 import { missingConfiguration } from "../../../src/shared/requiredConfiguration.ts";
 import { handleAppsOwnershipRequest } from './apps/ownership.ts';
@@ -98,6 +99,8 @@ const authWorker = {
     try {
       const url = new URL(request.url);
       const isRead = request.method === "GET" || request.method === "HEAD";
+      const entraLifecycleResponse = await handleEntraLifecycle(request,env);
+      if(entraLifecycleResponse) return entraLifecycleResponse;
 
 
       const remoteMcpResponse = await handleRemoteMcpRequest(request, env, requestId);

@@ -25,7 +25,7 @@ export async function readLiteLlmLifecycle(context:PagesContext) {
  const page=(events.results??[]).slice(0,20);
  return {lifecycle:await readLiteLlmAdmission(db),events:page.map(({requestKey,...row})=>({...row,enabled:row.enabled===1})),nextBefore:(events.results??[]).length>20?page.at(-1)!.revision:null};
 }
-async function inputBody(request:Request) {
+export async function readPluginLifecycleBody(request:Request) {
  if(!request.headers.get('content-type')?.includes('application/json'))throw new HttpError(415,'json_required');
  const reader=request.body?.getReader();if(!reader)throw new HttpError(400,'admin_plugin_input_invalid');
  let size=0;const chunks:Uint8Array[]=[];
@@ -36,7 +36,7 @@ async function inputBody(request:Request) {
  catch {throw new HttpError(400,'admin_plugin_input_invalid');}
 }
 export async function updateLiteLlmLifecycle(context:PagesContext,actorUserId:string) {
- const input=await inputBody(context.request),key=context.request.headers.get('idempotency-key')??'';
+ const input=await readPluginLifecycleBody(context.request),key=context.request.headers.get('idempotency-key')??'';
  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(key))throw new HttpError(400,'idempotency_key_required');
  if(Object.keys(input).some(k=>!['enabled','baseRevision','pluginVersion','reason'].includes(k))||typeof input.enabled!=='boolean'
   ||!Number.isSafeInteger(input.baseRevision)||Number(input.baseRevision)<0||Number(input.baseRevision)>=Number.MAX_SAFE_INTEGER

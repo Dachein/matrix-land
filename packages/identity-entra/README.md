@@ -48,6 +48,35 @@ in this path use an atomic conditional write. Login rejects ambiguous legacy
 bindings instead of choosing an account. This does not add a database-wide
 unique constraint or change other directory import writers.
 
+## Host lifecycle management
+
+The Auth host owns the Entra admission policy in `auth_identity_plugin_events`.
+Apply `schemas/auth/0003_entra_plugin_lifecycle.sql` before deploying this host
+version. The independent provider package does not read this table.
+
+Administrators manage this policy at `/admin/plugins`. Portal proxies the fixed
+Auth endpoint `/v1/admin/identity-plugins/entra/lifecycle` with its service
+credential and the current user session. Auth requires both, then rechecks the
+active user's administrator role and email admission. GET returns current policy,
+configuration availability, allowed lifecycle actions, and 20 history entries;
+`before` paginates older revisions. POST accepts `enabled`, `baseRevision`,
+`pluginVersion`, `reason`, and an actor-scoped `Idempotency-Key`. Event history
+cannot be updated or deleted; concurrent stale writes cannot replace new policy.
+
+Disabling requires configured email OTP and a signed email-authenticated session
+for the same current allowed address, authenticated within the last 15 minutes.
+Existing sessions without `auth_time` remain valid for ordinary access, but the
+administrator must sign out and sign in with email OTP to disable Entra. Enabling
+requires structurally valid Entra configuration, not proof of tenant connectivity.
+
+Disable commits the policy event and removal of outstanding Entra states together.
+Signed authorization states carry the policy revision; the host checks it before
+and after provider exchange and before returning the session. A disable/re-enable
+cycle invalidates old authorizations. Existing issued sessions, links and secrets
+are retained. This is admission control, not session revocation or plugin removal.
+The initial policy allows the configured provider; unavailable policy storage
+blocks Entra admission. Email session discovery still works independently.
+
 ## Configuration and compatibility
 
 - Tenant and client IDs must be GUIDs. Multi-tenant `common`, `organizations`,
@@ -108,9 +137,8 @@ limits. An isolation test copies the source outside the repository and bundles i
 using only the declared runtime dependency. Host integration tests exercise the
 actual Auth handler and SQLite, one-time OAuth state, explicit binding, local
 roles, email restrictions, duplicate bindings, and concurrent linking attempts.
-These are not real-tenant acceptance tests. Installation/provisioning UI, provider
-management lifecycle, real Entra login, and Graph directory integration remain
-separate work.
+These are not real-tenant acceptance tests. Installation/provisioning UI, real
+Entra login, and Graph directory integration remain separate work.
 
 Protocol references: [Microsoft ID tokens](https://learn.microsoft.com/en-us/entra/identity-platform/id-tokens),
 [claims validation](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation),

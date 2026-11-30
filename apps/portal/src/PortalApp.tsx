@@ -92,6 +92,7 @@ const PortalAdminGateway = lazy(() => import("./routes/PortalAdminGateway").then
 const PortalAdminUsers = lazy(() => import("./routes/PortalAdminUsers").then((module) => ({ default: module.PortalAdminUsers })));
 const PortalAdminKnowledge = lazy(() => import("./routes/PortalAdminKnowledge").then((module) => ({ default: module.PortalAdminKnowledge })));
 const PortalAdminMcpConnections = lazy(() => import("./routes/PortalAdminMcpConnections").then((module) => ({ default: module.PortalAdminMcpConnections })));
+const PortalImprovements = lazy(() => import("./routes/PortalImprovements").then(module => ({ default: module.PortalImprovements })));
 const PortalInstallation = lazy(() => import("./routes/PortalInstallation").then((module) => ({ default: module.PortalInstallation })));
 const PortalAdminLoginPolicy = lazy(() => import("./routes/PortalAdminLoginPolicy").then((module) => ({ default: module.PortalAdminLoginPolicy })));
 const PortalHubReview = lazy(() => import("./routes/PortalHubReview").then((module) => ({ default: module.PortalHubReview })));
@@ -244,6 +245,8 @@ export function PortalApp() {
       navigateLanding(target);
       return;
     }
+
+    if (target === "improvements") { navigate({ page: "improvements" }); return; }
 
     if (target === "catalog") {
       navigate({ page: "catalog" });
@@ -628,6 +631,8 @@ export function PortalApp() {
         </PortalRouteSuspense>
       );
     }
+
+    if (route.page === "improvements") return <PortalRouteSuspense><PortalImprovements /></PortalRouteSuspense>;
 
     if (route.page === "studio") {
       return (

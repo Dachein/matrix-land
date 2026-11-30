@@ -282,6 +282,7 @@ export const zhCN = {
   "map.relation.uses_acceptance": "关联此次验收",
   "map.relation.checks_candidate": "引用候选验证结果",
   "map.relation.has_verification": "有候选验证结果",
+  "map.relation.recurs_after": "此观察后报告复发",
   "map.relation.observes_release": "观察发布版本",
   "map.relation.proposes": "提出验收任务",
   "map.relation.version_of": "版本所属对象",

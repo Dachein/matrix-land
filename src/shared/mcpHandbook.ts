@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.13.0";
+export const WORKSPACE_MCP_VERSION = "4.14.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -638,6 +638,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
   {version:"4.12.0",releasedAt:"2026-11-30",changes:["Read Portal and App observations and their feedback windows under the improvement read scope. Portal observations are also linked from feedback and tasks through data_map_read with both read scopes."],changesZh:["通过改进读权限查看 Portal 与应用的发布观察及后续反馈时段。同时授予数据地图和改进事项读权限后，可从反馈和任务追到 Portal 观察。"]},
   {version:"4.13.0",releasedAt:"2026-11-30",changes:["Follow release observations to the recorded acceptance, delivery and candidate verification through data_map_read with both read scopes."],changesZh:["同时授予数据地图和改进事项读权限后，可用 data_map_read 从发布观察追溯对应验收、交付和候选验证。"]},
+  {version:"4.14.0",releasedAt:"2026-11-30",changes:["Release follow-ups include a separate list of user-reported recurrences linked to the selected observation. The data map connects each report to its original observation."],changesZh:["发布后续反馈增加用户针对该观察报告的复发列表，数据地图可以从复发反馈追溯原发布观察。"]},
   {version:"4.11.0",releasedAt:"2026-11-30",changes:["Use improvement_read executions to locate an admitted Runtime task, then mate_call collaboration to read its coordinator, worker summaries and shared budget under current access."],changesZh:["用 improvement_read 的 executions 查找已准入的 Runtime 任务，再用 mate_call 的 collaboration 按当前权限查看协调者、执行者摘要和共享预算。"]},
   {version:"4.10.0",releasedAt:"2026-11-30",changes:["ontology_read adds dependents to find authorized models and historical versions that explicitly reference a given version."],changesZh:["ontology_read 新增 dependents，查询有权查看且显式引用指定版本的模型与历史版本。"]},
   {version:"4.9.0",releasedAt:"2026-11-30",changes:["Submit a private Worker candidate and share its review link. With improvement_read, read confirmed cases and platform results for the user’s task. The user controls execution and acceptance."],changesZh:["提交私有 Worker 候选包并分享审阅链接。通过 improvement_read 查看本人任务的已确认用例及平台结果。执行和验收由用户决定。"]},

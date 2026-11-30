@@ -39,6 +39,10 @@ export const dispatchImprovementRoutes: ApiRouteHandler = async (context,service
   const followUpsMatch = /^improvements\/([a-f0-9-]{36})\/release-observations\/([a-f0-9-]{36})\/follow-ups$/.exec(path);
   if (followUpsMatch) {
     const headers = {'Cache-Control':'private, no-store'};
+    if (context.request.method === 'POST') {
+      const saved=await services.improvementReleaseObservationsApi.reportRecurrence(context,followUpsMatch[1],followUpsMatch[2]);
+      return json(saved,{status:saved.replayed?200:201,headers});
+    }
     if (context.request.method !== 'GET') return json({error:'method_not_allowed'}, {status:405,headers});
     return json(await services.improvementReleaseObservationsApi.followUps(context,followUpsMatch[1],followUpsMatch[2]), {headers});
   }

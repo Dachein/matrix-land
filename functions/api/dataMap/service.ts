@@ -8,6 +8,8 @@ import {readOntologyDependents} from '../ontology/dependents.ts';
 import {createReleaseObservationMapSource} from './releaseObservations.ts';
 import {createKnowledgeMapSource,type KnowledgeMapReader} from './knowledge.ts';
 import {improvementEvidenceSource} from './improvementEvidence.ts';
+import {readReleaseRecurrence} from '../../../src/shared/improvementRelease.ts';
+import {readReleaseRecurrences} from '../improvements/releaseRecurrences.ts';
 
 type Row=Record<string,unknown>;
 type Deps<User extends {id:string}>={resolveCurrentUser(context:PagesContext):Promise<User>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean;allowImprovementEvidence?:boolean;readRelease?(context:PagesContext,user:User,appId:string,deploymentId:string):Promise<unknown>;readPortalRelease?(context:PagesContext,deploymentId:string):Promise<unknown>;knowledge?:KnowledgeMapReader};
@@ -125,6 +127,11 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
     await link({kind:'task',id:observation.taskId},'has_observation',true);
     if(observation.releaseRef)await link(observation.releaseRef,'observes_release');
     if(deps.allowImprovementEvidence)await link({kind:'improvement_acceptance',id:observation.acceptanceId},'uses_acceptance');
+    try{
+     const reports=await readReleaseRecurrences(db,user.id,reference.id);
+     if(reports.moreRecurrences)result.incomplete=true;
+     for(const report of reports.recurrences)await link({kind:'feedback',id:report.id},'recurs_after',true);
+    }catch{result.incomplete=true;}
    }else if(evidenceDetail){
     const item=evidenceDetail.row;
     if('deliveryId' in item){
@@ -168,6 +175,11 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
     const task=await db.prepare('SELECT id FROM improvement_tasks WHERE signal_id=? AND author_user_id=?').bind(reference.id,user.id).first<{id:string}>();if(task)await link({kind:'task',id:task.id},'proposes');
     if(raw.subject_type==='app'||raw.subject_type==='agent'){try{const target={kind:raw.subject_type,id:str(raw.subject_id)} as ObjectRef;objectRef(target);await link(target,'reports_on');}catch{/* Unverified reporter coordinates are not graph objects. */}}
     if(raw.subject_type==='knowledge'&&knowledge)await link({kind:'knowledge_object',id:str(raw.subject_id)},'reports_on');
+    const recurrence=readReleaseRecurrence(str(raw.intake_kind),str(raw.intake_context_json));
+    if(recurrence&&observationSource){
+     try{connect((await observationSource.read(context,user.id,recurrence.observationId)).node,'recurs_after');}
+     catch(error){if(!(error instanceof HttpError&&[403,404].includes(error.status)))result.incomplete=true;}
+    }
     const merge=await db.prepare('SELECT target_signal_id AS id FROM improvement_merges WHERE source_signal_id=? AND author_user_id=?').bind(reference.id,user.id).first<{id:string}>();if(merge)await link({kind:'feedback',id:merge.id},'merged_into');
     const children=await db.prepare('SELECT source_signal_id AS id FROM improvement_merges WHERE target_signal_id=? AND author_user_id=? ORDER BY id LIMIT 21').bind(reference.id,user.id).all<{id:string}>();
     if((children.results??[]).length>20)result.incomplete=true;

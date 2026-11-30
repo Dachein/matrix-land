@@ -3,6 +3,19 @@ import {portalReleaseEvidenceSchema} from './portalRelease.ts';
 
 export const releaseCoordinate = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/);
 export const releaseOutcome = z.enum(['improved', 'unchanged', 'regressed', 'inconclusive']);
+export const releaseRecurrenceEvent = 'release.recurrence.reported';
+const recurrenceText = (length: number) => z.string().trim().min(1).max(length).regex(/^[^\u0000-\u0008\u000b\u000c\u000e-\u001f]*$/);
+export const releaseRecurrenceInput = z.object({title:recurrenceText(160),description:recurrenceText(8000)}).strict();
+const releaseRecurrenceContext = z.object({eventKind:z.literal(releaseRecurrenceEvent),observationId:z.string().uuid()}).strict();
+export function readReleaseRecurrence(intakeKind: string, raw: string) {
+  if (intakeKind !== 'portal') return undefined;
+  try {
+    const parsed=releaseRecurrenceContext.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
 export const appReleaseEvidenceSchema = z.object({
   appId: releaseCoordinate,
   deploymentId: releaseCoordinate,
@@ -42,6 +55,8 @@ export type ReleaseFollowUps = {
   sameApp: ReleaseFollowUp[];
   moreRelated: boolean;
   moreSameApp: boolean;
+  recurrences?: ReleaseFollowUp[];
+  moreRecurrences?: boolean;
 };
 export type ReleaseObservationView = {
   acceptanceId: string | null;

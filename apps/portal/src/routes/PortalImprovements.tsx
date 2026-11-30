@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Button } from '../../../../src/portal/components/Button';
+import { Button, ButtonLink } from '../../../../src/portal/components/Button';
 import { EmptyState } from '../../../../src/portal/components/EmptyState';
 import { FeedbackNotice } from '../../../../src/portal/components/FeedbackNotice';
 import { FormField, SelectInput, TextArea, TextInput } from '../../../../src/portal/components/FormField';
 import { PageHeading } from '../../../../src/portal/components/PageHeading';
 import { useI18n } from '../../../../src/portal/i18n';
+import {useDeliveryI18n} from '../../../../src/portal/i18n/useDeliveryI18n';
 import { improvementsClient as api, ImprovementError, type ImprovementDetail, type ImprovementInput, type ImprovementSignal } from '../../../../src/portal/improvements/api';
 import './improvements.css';
 import {AutomaticIntake} from './AutomaticIntake';
@@ -15,7 +16,9 @@ import { ImprovementDeliveries } from './ImprovementDeliveries';
 import { ImprovementExecutions,type SuggestedExecutionRun } from './ImprovementExecutions';
 import {ImprovementVerifications} from './ImprovementVerifications';
 import type {VerificationReceipt} from '../../../../src/shared/improvementVerification';
-import type {ImprovementEvidenceTarget} from '../routing/portalRoutes';
+import {portalRoutePath,type ImprovementEvidenceTarget} from '../routing/portalRoutes';
+import {objectRef} from '../../../../src/shared/dataMap';
+import {readReleaseRecurrence} from '../../../../src/shared/improvementRelease';
 
 function useErrorMessage() {
   const { t } = useI18n();
@@ -102,11 +105,13 @@ function FeedbackForm({ onSaved, onCancel }: { onSaved(signal: ImprovementSignal
 
 function ImprovementDetails({ id, candidateId, evidence, onProposed, candidates, onNavigate, onMerged }: { id: string; candidateId?: string; evidence?: ImprovementEvidenceTarget; onProposed(): void; candidates: ImprovementSignal[]; onNavigate(id:string):void; onMerged(id:string):void }) {
   const { t, locale } = useI18n(), message = useErrorMessage();
+  const {t:deliveryText}=useDeliveryI18n();
   const [detail, setDetail] = useState<ImprovementDetail>(), [revision, setRevision] = useState(0), [loading, setLoading] = useState(true), [error, setError] = useState<unknown>();
   const [objective, setObjective] = useState(''), [criteria, setCriteria] = useState(''), [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const [suggestedRun,setSuggestedRun]=useState<SuggestedExecutionRun>();
   const [suggestedVerification,setSuggestedVerification]=useState<VerificationReceipt>(),[verificationRevision,setVerificationRevision]=useState(0);
+  const recurrence=detail ? readReleaseRecurrence(detail.signal.intakeKind,detail.signal.intakeContext) : undefined;
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError(undefined);
     void api.detail(id, controller.signal).then(setDetail).catch(e => { if (!controller.signal.aborted) setError(e); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -130,6 +135,7 @@ function ImprovementDetails({ id, candidateId, evidence, onProposed, candidates,
       <p className="improvement-copy">{detail.signal.description}</p>
       {isAutomaticFailure(detail.signal)&&<FeedbackNotice tone="info">{t('improve.auto.source')}</FeedbackNotice>}
       {isAutomaticForumFeedback(detail.signal)&&<FeedbackNotice tone="info">{t('improve.auto.forum.source')}</FeedbackNotice>}
+      {recurrence&&<ButtonLink href={portalRoutePath({page:'data-map',ref:objectRef({kind:'release_observation',id:recurrence.observationId})})}>{deliveryText('releaseRecurrenceSource')}</ButtonLink>}
       <p>{t('improve.intake.label')} · {t(`improve.intake.${detail.signal.intakeKind}`)}</p>
       {detail.signal.mergedInto && <FeedbackNotice tone="info" actions={<Button onClick={() => onNavigate(detail.signal.mergedInto!)}>{t('improve.merge.open')}</Button>}>{t('improve.merge.readOnly')}</FeedbackNotice>}
       <dl><dt>{t('improve.subject')}</dt><dd>{t(`improve.subject.${detail.signal.subjectType}`)}{detail.signal.subjectType !== 'workspace' && <> · {detail.signal.subjectId}</>}</dd></dl>

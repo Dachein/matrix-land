@@ -1,7 +1,7 @@
 import {PortalOntology} from './PortalOntology';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {dataMapClient as api,DataMapError} from '../../../../src/portal/dataMap/api';
-import {parseObjectRef,type MapPage,type MapDetail,type MapObject} from '../../../../src/shared/dataMap';
+import {isImprovementEvidenceKind,parseObjectRef,type MapPage,type MapDetail,type MapObject} from '../../../../src/shared/dataMap';
 import {Button,ButtonLink} from '../../../../src/portal/components/Button';
 import {PageHeading} from '../../../../src/portal/components/PageHeading';
 import {FeedbackNotice} from '../../../../src/portal/components/FeedbackNotice';
@@ -43,6 +43,17 @@ function MapObjects({active,initialRef,knowledgeEnabled,onOpenModel}:{active:boo
  const outcome=(node:MapObject)=>deliveryLabel(node.status as ReleaseObservationInput['outcome']);
  const observationCaption=(node:MapObject)=>`${outcome(node)} · ${new Date(node.observedAt).toLocaleString(locale)}`;
  const kindLabel=(node:MapObject)=>node.kind==='knowledge_object'?t(node.status==='folder'?'map.knowledgeFolder':'map.knowledgeFile'):t(`map.kind.${node.kind}`);
+ const nodeTitle=(node:MapObject)=>isImprovementEvidenceKind(node.kind)?`${kindLabel(node)} ${node.title}`:node.title;
+ const nodeStatus=(node:MapObject)=>{
+  if(node.kind==='release_observation')return outcome(node);
+  if(node.kind==='improvement_verification')return t(node.status==='passed'?'map.evidencePassed':'map.evidenceFailed');
+  if(node.kind==='improvement_delivery'||node.kind==='improvement_acceptance')return deliveryLabel(node.kind==='improvement_delivery'?'submitted':'accepted');
+  return node.status||'—';
+ };
+ const evidence=detail?.improvementEvidence;
+ const deliveryId=evidence&&'deliveryId' in evidence?evidence.deliveryId:undefined;
+ const evidencePath=evidence&&detail ? portalRoutePath({page:'improvements',signalId:evidence.signalId,
+  evidence:deliveryId?{kind:'deliveries',id:deliveryId}:{kind:'verifications',id:parseObjectRef(detail.object.ref).id}}):undefined;
  return <section className="portal-data-map" aria-labelledby="data-map-title">
   <PageHeading id="data-map-title" title={t('map.title')} eyebrow={t('map.eyebrow')} subtitle={t('map.subtitle')} actions={<Button onClick={()=>{setAfter(undefined);setRevision(v=>v+1);}}>{t('map.refresh')}</Button>}/>
   <p className="data-map-scope">{t('map.scope')}</p>
@@ -61,13 +72,15 @@ function MapObjects({active,initialRef,knowledgeEnabled,onOpenModel}:{active:boo
     {detailLoading&&<p role="status">{t('map.loading')}</p>}
     {detailError!==undefined&&<FeedbackNotice tone="error">{message(detailError)}</FeedbackNotice>}
     {detail&&<>
-     <h2 ref={detailHeading} tabIndex={initialRef?-1:undefined}>{detail.object.title}</h2>
+     <h2 ref={detailHeading} tabIndex={initialRef?-1:undefined}>{nodeTitle(detail.object)}</h2>
      {detail.object.kind==='release_observation'&&<p className="data-map-scope">{t('map.kind.release_observation')} · {observationCaption(detail.object)}</p>}
-     <details className="data-map-provenance"><summary>{t('map.provenance')}</summary><dl><dt>{t('map.type')}</dt><dd>{kindLabel(detail.object)}</dd><dt>{t('map.reference')}</dt><dd><code>{detail.object.ref}</code></dd><dt>{t('map.source')}</dt><dd>{t(`map.source.${detail.object.source}`)}</dd>{detail.object.kind!=='knowledge_object'&&<><dt>{t('map.status')}</dt><dd>{detail.object.kind==='release_observation'?outcome(detail.object):detail.object.status||'—'}</dd></>}<dt>{t('map.observed')}</dt><dd>{new Date(detail.object.observedAt).toLocaleString(locale)}</dd></dl></details>
+     <details className="data-map-provenance"><summary>{t('map.provenance')}</summary><dl><dt>{t('map.type')}</dt><dd>{kindLabel(detail.object)}</dd><dt>{t('map.reference')}</dt><dd><code>{detail.object.ref}</code></dd><dt>{t('map.source')}</dt><dd>{t(`map.source.${detail.object.source}`)}</dd>{detail.object.kind!=='knowledge_object'&&<><dt>{t('map.status')}</dt><dd>{nodeStatus(detail.object)}</dd></>}<dt>{t('map.observed')}</dt><dd>{new Date(detail.object.observedAt).toLocaleString(locale)}</dd></dl></details>
      {detail.incomplete&&<FeedbackNotice tone="warning">{t('map.incomplete')}</FeedbackNotice>}
      {(detail.object.kind==='app'||detail.object.kind==='agent'||detail.object.kind==='ontology_model')&&<Button onClick={()=>{setParent(detail.object.ref);setKind(detail.object.kind==='app'?'app_version':detail.object.kind==='ontology_model'?'ontology_version':'agent_version');setAfter(undefined);setSelected(undefined);}}>{t('map.browseVersions')}</Button>}
      {detail.object.kind==='app'&&<Button onClick={()=>{setParent(detail.object.ref);setKind('ontology_model');setAfter(undefined);setSelected(undefined);}}>{t('map.browseModels')}</Button>}
      {feedback&&<ButtonLink href={portalRoutePath({page:'improvements',signalId:parseObjectRef(feedback.ref).id})}>{t('map.openImprovement')}</ButtonLink>}
+     {evidencePath&&<ButtonLink href={evidencePath}>{t(deliveryId?'map.openDelivery':'map.openVerification')}</ButtonLink>}
+     {detail.object.kind==='improvement_verification'&&<p className="data-map-scope">{t('map.candidateVerificationScope')}</p>}
      {detail.object.kind==='knowledge_object'&&(detail.object.status==='folder'
       ? <Button disabled={parent===detail.object.ref} onClick={()=>{setKind('knowledge_object');setParent(detail.object.ref);setAfter(undefined);objectList.current?.scrollIntoView({block:'start'});}}>{t('map.browseKnowledgeFolder')}</Button>
       : <ButtonLink href={`/k/view/${encodeURIComponent(parseObjectRef(detail.object.ref).id)}`}>{t('map.openKnowledgeFile')}</ButtonLink>)}
@@ -75,18 +88,18 @@ function MapObjects({active,initialRef,knowledgeEnabled,onOpenModel}:{active:boo
      <h3>{t('map.relations')}</h3>
      {detail.edges.length>0?<>
       <figure className="data-map-graph" aria-label={t('map.graphDescription')}>
-       <strong className="data-map-graph-root">{detail.object.title}</strong>
+       <strong className="data-map-graph-root">{nodeTitle(detail.object)}</strong>
        <ul className="data-map-graph-neighbors">
         {detail.neighbors.slice(0,6).map(neighbor=><li key={neighbor.ref}>
          <button type="button" className="data-map-row" onClick={()=>setSelected(neighbor.ref)}>
-          <strong>{neighbor.title}</strong><span>{kindLabel(neighbor)}</span>
+          <strong>{nodeTitle(neighbor)}</strong><span>{isImprovementEvidenceKind(neighbor.kind)?nodeStatus(neighbor):kindLabel(neighbor)}</span>
           {neighbor.kind==='release_observation'&&<span>{observationCaption(neighbor)}</span>}
          </button>
         </li>)}
        </ul>
       </figure>
       <p className="data-map-scope">{t('map.graphHelp')}</p>
-      <ul className="data-map-list">{detail.edges.map((edge,index)=>{const other=detail.neighbors.find(n=>n.ref===(edge.from===detail.object.ref?edge.to:edge.from));return other?<li key={index}><button type="button" className="data-map-row" onClick={()=>setSelected(other.ref)}><span>{edge.from===detail.object.ref?t('map.outgoing'):t('map.incoming')} · {t(`map.relation.${edge.kind}`)}</span><strong>{other.title}</strong>{other.kind==='release_observation'&&<span>{observationCaption(other)}</span>}<code>{other.ref}</code></button></li>:null;})}</ul>
+      <ul className="data-map-list">{detail.edges.map((edge,index)=>{const other=detail.neighbors.find(n=>n.ref===(edge.from===detail.object.ref?edge.to:edge.from));return other?<li key={index}><button type="button" className="data-map-row" onClick={()=>setSelected(other.ref)}><span>{edge.from===detail.object.ref?t('map.outgoing'):t('map.incoming')} · {t(`map.relation.${edge.kind}`)}</span><strong>{nodeTitle(other)}</strong>{other.kind==='release_observation'&&<span>{observationCaption(other)}</span>}<code>{other.ref}</code></button></li>:null;})}</ul>
      </>:<p>{t('map.noRelations')}</p>}
     </>}
    </div>

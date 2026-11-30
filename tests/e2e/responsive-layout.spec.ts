@@ -3,6 +3,8 @@ import { mockPortalApis } from "./fixtures/portalApi";
 import { fallbackPortal } from "../../src/shared/fallbackPortal";
 import { objectRef, type MapDetail, type MapPage } from "../../src/shared/dataMap";
 import type { ImprovementDetail } from "../../src/portal/improvements/api";
+import type { DeliveryView } from "../../src/shared/improvementDelivery";
+import type { VerificationPanel, VerificationReceipt } from "../../src/shared/improvementVerification";
 
 async function expectInsideViewport(locator: Locator) {
   await expect(locator).toBeVisible();
@@ -340,6 +342,65 @@ test('a mobile map link opens the selected observation below the fixed header', 
   await expectInsideViewport(selection);
   expect(await selection.evaluate(element=>element.getBoundingClientRect().top>=document.querySelector('.portal-mobile-header')!.getBoundingClientRect().bottom)).toBe(true);
 });
+
+for (const [locale,width] of [['en',1360],['zh-CN',320]] as const) {
+  test(`opens the exact delivery and verification from a release in ${locale} at ${width}px`, async ({page}) => {
+    const english=locale==='en';
+    const id=(suffix:string)=>`00000000-0000-4000-8000-00000000000${suffix}`;
+    const signalId=id('1'), observationId=id('2'), acceptanceId=id('3'), deliveryId=id('4'), requestId=id('5');
+    const observedAt='2026-11-30T00:00:00.000Z';
+    const signal={id:signalId,title:'Studio inbox',description:'Inbox status is missing.',subjectType:'workspace',subjectId:'current',status:'proposed',createdAt:observedAt,mergedInto:null,intakeKind:'portal',intakeContext:'{}'} as const;
+    const task={id:id('6'),objective:'Restore the inbox',acceptanceCriteria:'The inbox loads',status:'draft'} as const;
+    const deliveryTitle='Inbox delivery before reopening';
+    const release={ref:objectRef({kind:'release_observation',id:observationId}),kind:'release_observation',title:'Portal 1.0.0',status:'improved',source:'core',observedAt} as const;
+    const acceptance={...release,ref:objectRef({kind:'improvement_acceptance',id:acceptanceId}),kind:'improvement_acceptance',title:'#4',status:'accepted'} as const;
+    const delivery={...release,ref:objectRef({kind:'improvement_delivery',id:deliveryId}),kind:'improvement_delivery',title:'#3',status:'submitted'} as const;
+    const verification={...release,ref:objectRef({kind:'improvement_verification',id:requestId}),kind:'improvement_verification',title:'v1 · 00000000',status:'passed'} as const;
+    const candidateSha256='b'.repeat(64), suiteId=id('7');
+    const edge=(from:string,to:string,kind:MapDetail['edges'][number]['kind'])=>({from,to,kind});
+    const details: Record<string,MapDetail>={
+      [release.ref]:{schemaVersion:1,object:release,neighbors:[acceptance],edges:[edge(release.ref,acceptance.ref,'uses_acceptance')],incomplete:false},
+      [acceptance.ref]:{schemaVersion:1,object:acceptance,neighbors:[delivery,verification],edges:[edge(acceptance.ref,delivery.ref,'accepts_delivery'),edge(acceptance.ref,verification.ref,'checks_candidate')],incomplete:false,improvementEvidence:{signalId,deliveryId}},
+      [delivery.ref]:{schemaVersion:1,object:delivery,neighbors:[verification],edges:[edge(delivery.ref,verification.ref,'checks_candidate')],incomplete:false,improvementEvidence:{signalId,deliveryId}},
+      [verification.ref]:{schemaVersion:1,object:verification,neighbors:[],edges:[],incomplete:false,improvementEvidence:{signalId,suiteId,suiteRevision:1,candidateSha256}}
+    };
+    await page.setViewportSize({width,height:720});
+    await page.addInitScript(value=>localStorage.setItem('workspace-ai:locale',value),locale);
+    await mockPortalApis(page);
+    await page.route(/\/api\/data-map\?/,route=>route.fulfill({json:{schemaVersion:1,objects:[],nextCursor:null} satisfies MapPage}));
+    await page.route(/\/api\/data-map\/object\?/,route=>route.fulfill({json:details[new URL(route.request().url()).searchParams.get('ref')!]}));
+    await page.route(/\/api\/improvements(?:\?.*)?$/,route=>route.fulfill({json:{signals:[signal],nextCursor:null}}));
+    await page.route(`**/api/improvements/${signalId}`,route=>route.fulfill({json:{signal,task,sources:[],merge:null,mergedReports:[],events:[]} satisfies ImprovementDetail}));
+    await page.route(/\/api\/improvements\/[^/]+\/deliveries(?:\?.*)?$/,route=>{
+      const selected=new URL(route.request().url()).searchParams.get('delivery')===deliveryId;
+      return route.fulfill({json:{revision:5,state:'reopened',currentDeliveryId:id('9'),readOnly:false,
+        delivery:selected?{id:deliveryId,report:{summary:deliveryTitle,checks:[{criterion:'Inbox renders',outcome:'passed',evidence:'Verified by reviewer'}],artifacts:[]},createdAt:observedAt,actorKind:'portal',run:null,runAvailable:true}:null,
+        events:[],nextBefore:null} satisfies DeliveryView});
+    });
+    await page.route(/\/api\/improvements\/[^/]+\/verifications(?:\?.*)?$/,route=>route.fulfill({json:{enabled:false,readOnly:false,currentSuite:null,suites:[],candidates:[],requests:[],suiteBefore:null,candidateBefore:null,requestBefore:null} satisfies VerificationPanel}));
+    await page.route(`**/api/improvements/${signalId}/verifications/requests/${requestId}`,route=>route.fulfill({json:{requestId,state:'passed',finishedAt:observedAt,expiresAt:observedAt,
+      candidate:{id:id('8'),sha256:candidateSha256},suite:{id:suiteId,revision:1,sha256:'a'.repeat(64)},
+      result:{outcome:'passed',checks:[{caseId:'inbox',criterion:'Inbox renders',passed:true,reason:'matched',actualStatus:200,actualJson:{ok:true}}]}} satisfies VerificationReceipt}));
+
+    await page.goto('/data-map?'+new URLSearchParams({ref:release.ref}));
+    const graph=page.locator('.data-map-graph');
+    await graph.getByRole('button',{name:english?/Human acceptance #4/:/人工验收 #4/}).click();
+    await page.getByRole('link',{name:english?'Open delivery report':'打开交付报告'}).click();
+    const report=page.locator('.improvement-delivery-report');
+    await expect(report.getByRole('heading',{name:deliveryTitle})).toBeInViewport();
+    await expect(report).toBeFocused();
+    await expectNoHorizontalOverflow(report);
+    await report.getByRole('link',{name:english?'View evidence in data map':'在数据地图中查看证据'}).click();
+    await graph.getByRole('button',{name:english?/Candidate verification v1/:/候选验证结果 v1/}).click();
+    await page.getByRole('link',{name:english?'Open verification result':'打开验证结果'}).click();
+    const receipt=page.locator('.improvement-verification-result');
+    await expect(receipt.getByRole('heading')).toBeInViewport();
+    await expect(receipt).toBeFocused();
+    await expect(receipt).toContainText(candidateSha256);
+    await expectNoHorizontalOverflow(receipt);
+    if(width===320)expect(await receipt.evaluate(element=>element.getBoundingClientRect().top>=document.querySelector('.portal-mobile-header')!.getBoundingClientRect().bottom)).toBe(true);
+  });
+}
 
 test('knowledge folders expose paged children and file source links in the mobile map', async ({ page }) => {
   await page.setViewportSize({width:390,height:720});

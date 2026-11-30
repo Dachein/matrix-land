@@ -33,5 +33,5 @@ export async function readMapApps(context:PagesContext,path:string,fetchImpl:typ
 }
 export function createDataMapServices(){
  const {matePreviewSessionApi}=createMateRuntimeServices();
- return{dataMapApi:createDataMapApi({resolveCurrentUser,apps:readMapApps,run:(context,ref)=>matePreviewSessionApi.readFeedbackRun(context,ref),readRelease:readAppReleaseEvidence,readPortalRelease:readPortalReleaseEvidence,knowledge:readPortalKnowledgeMap})};
+ return{dataMapApi:createDataMapApi({resolveCurrentUser,apps:readMapApps,run:(context,ref)=>matePreviewSessionApi.readFeedbackRun(context,ref),allowImprovementEvidence:true,readRelease:readAppReleaseEvidence,readPortalRelease:readPortalReleaseEvidence,knowledge:readPortalKnowledgeMap})};
 }

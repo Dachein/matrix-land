@@ -13,15 +13,16 @@ import {useVerificationI18n} from '../../../../src/portal/i18n/useVerificationI1
 import {canAcceptDelivery} from '../../../../src/portal/improvements/deliveryReview';
 import {ImprovementReleaseObservations} from './ImprovementReleaseObservations';
 import {VerificationResultView} from './ImprovementVerifications';
+import {ImprovementEvidenceLink,useImprovementEvidenceFocus} from './ImprovementEvidenceLink';
 
 const initialReport = (): DeliveryReport => ({summary:'',checks:[{criterion:'',outcome:'not_run',evidence:''}],artifacts:[]});
-export function ImprovementDeliveries({signalId,readOnly,releaseScope,suggestedRun,suggestedVerification,verificationRevision=0}:{signalId:string;readOnly:boolean;releaseScope?:'app'|'portal';suggestedRun?:DeliveryReport['run'];suggestedVerification?:VerificationReceipt;verificationRevision?:number}) {
+export function ImprovementDeliveries({signalId,initialDeliveryId,readOnly,releaseScope,suggestedRun,suggestedVerification,verificationRevision=0}:{signalId:string;initialDeliveryId?:string;readOnly:boolean;releaseScope?:'app'|'portal';suggestedRun?:DeliveryReport['run'];suggestedVerification?:VerificationReceipt;verificationRevision?:number}) {
   const {t,locale} = useDeliveryI18n();
   const {t:executionText}=useExecutionI18n();
   const {t:verificationText}=useVerificationI18n();
   const runtimeEnabled=useWorkspaceModules().includes('mate');
   const [view,setView] = useState<DeliveryView>(), [revision,setRevision] = useState(0);
-  const [query,setQuery] = useState<{before?:number;delivery?:string}>({});
+  const [query,setQuery] = useState<{before?:number;delivery?:string}>(()=>initialDeliveryId?{delivery:initialDeliveryId}:{});
   const [loading,setLoading] = useState(true), [error,setError] = useState<unknown>(), [busy,setBusy] = useState(false);
   const [editing,setEditing] = useState(false), [report,setReport] = useState<DeliveryReport>(initialReport);
   const [reason,setReason] = useState(''), [confirmed,setConfirmed] = useState(false);
@@ -56,6 +57,8 @@ export function ImprovementDeliveries({signalId,readOnly,releaseScope,suggestedR
   }
   const disabled=busy||loading||readOnly||view?.readOnly;
   const selected=view?.delivery;
+  const evidenceTarget=Boolean(initialDeliveryId&&initialDeliveryId===selected?.id);
+  const evidenceRef=useImprovementEvidenceFocus(evidenceTarget&&!loading);
   const current=selected?.id===view?.currentDeliveryId;
   const canSubmit=view&&['draft','rejected','reopened'].includes(view.state);
   const canAccept=canAcceptDelivery(view);
@@ -69,7 +72,7 @@ export function ImprovementDeliveries({signalId,readOnly,releaseScope,suggestedR
     {view&&<><p><strong>{t(view.state)}</strong> · #{view.revision}</p>
       {view.verificationRequired&&<FeedbackNotice tone="info">{verificationText('deliveryRequired')}</FeedbackNotice>}
       {selected&&!current&&<FeedbackNotice tone="info">{t('historical')}</FeedbackNotice>}
-      {selected&&<article className="improvement-delivery-report"><h4>{selected.report.summary}</h4><p>{t('actor')}: {t(selected.actorKind==='mcp'?'mcp':selected.actorKind==='runtime'?'runtime':'portal')}</p><p>{t('claims')}</p>
+      {selected&&<article className="improvement-delivery-report" ref={evidenceRef} data-evidence-target={evidenceTarget||undefined} tabIndex={evidenceTarget?-1:undefined}><h4>{selected.report.summary}</h4><ImprovementEvidenceLink kind="improvement_delivery" id={selected.id}/><p>{t('actor')}: {t(selected.actorKind==='mcp'?'mcp':selected.actorKind==='runtime'?'runtime':'portal')}</p><p>{t('claims')}</p>
         <ol>{selected.report.checks.map((check,index)=><li key={index}><strong>{check.criterion} · {t(check.outcome)}</strong><p className="improvement-copy">{check.evidence}</p></li>)}</ol>
         {!!selected.report.artifacts.length&&<><h4>{t('artifacts')}</h4><ul>{selected.report.artifacts.map((artifact,index)=><li key={index}><a href={artifact.url} target="_blank" rel="noopener noreferrer">{artifact.label}</a>{artifact.revision&&<> · <code>{artifact.revision}</code></>}</li>)}</ul></>}
         {selected.report.run&&<><p>{t('runNote')}</p>{selected.runAvailable?<p>{t('runStatus')}: {selected.run?.status} · <code>{selected.report.run.runId}</code></p>:<FeedbackNotice tone="error">{t('runUnavailable')}</FeedbackNotice>}</>}
@@ -109,7 +112,7 @@ export function ImprovementDeliveries({signalId,readOnly,releaseScope,suggestedR
       {report.run&&(['mateId','taskId','runId'] as const).map(key=><FormField key={key} label={t(key)} required><TextInput disabled={disabled} value={report.run![key]} maxLength={180} onChange={e=>setReport({...report,run:{...report.run!,[key]:e.target.value}})}/></FormField>)}
       <div className="improvements-actions"><Button type="submit" disabled={disabled||!canSubmit||!deliveryReportSchema.safeParse(report).success} isLoading={busy}>{t('submit')}</Button><Button disabled={busy} onClick={()=>setEditing(false)}>{t('cancel')}</Button></div>
     </form>}
-    {view&&!!view.events.length&&<section><h4>{t('history')}</h4><ol className="improvement-history">{view.events.map(event=><li key={event.id}><strong>#{event.revision} · {t(event.kind)}</strong><time>{new Date(event.createdAt).toLocaleString(locale)}</time>{event.reason&&<p>{event.reason}</p>}{event.kind==='submitted'&&<Button disabled={busy||loading} size="compact" onClick={()=>setQuery({...query,delivery:event.deliveryId})}>{t('view')}</Button>}</li>)}</ol>{view.nextBefore&&<Button disabled={busy||loading} onClick={()=>setQuery({...query,before:view.nextBefore!})}>{t('more')}</Button>}{query.delivery&&<Button disabled={busy||loading} onClick={()=>setQuery({})}>{t('latest')}</Button>}</section>}
+    {view&&!!view.events.length&&<section><h4>{t('history')}</h4><ol className="improvement-history">{view.events.map(event=><li key={event.id}><strong>#{event.revision} · {t(event.kind)}</strong><time>{new Date(event.createdAt).toLocaleString(locale)}</time>{event.reason&&<p>{event.reason}</p>}{event.kind==='accepted'&&<ImprovementEvidenceLink kind="improvement_acceptance" id={event.id}/>} {event.kind==='submitted'&&<Button disabled={busy||loading} size="compact" onClick={()=>setQuery({...query,delivery:event.deliveryId})}>{t('view')}</Button>}</li>)}</ol>{view.nextBefore&&<Button disabled={busy||loading} onClick={()=>setQuery({...query,before:view.nextBefore!})}>{t('more')}</Button>}{query.delivery&&<Button disabled={busy||loading} onClick={()=>setQuery({})}>{t('latest')}</Button>}</section>}
     {releaseScope && <ImprovementReleaseObservations signalId={signalId} scope={releaseScope} deliveryRevision={view?.revision??0} disabled={Boolean(disabled)}/>}
   </section>;
 }

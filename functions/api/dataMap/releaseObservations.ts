@@ -7,13 +7,14 @@ import { HttpError, requireDb } from '../http.ts';
 type ReleaseReader = (context: PagesContext, appId: string, deploymentId: string) => Promise<unknown>;
 type PortalReleaseReader = (context: PagesContext, deploymentId: string) => Promise<unknown>;
 type Row = {
-  id: string; signalId: string; taskId: string; appId: string | null; createdAt: string;
+  id: string; signalId: string; taskId: string; acceptanceId: string; appId: string | null; createdAt: string;
   outcome: string; releaseJson: string;
 };
 const pageSize = 5;
 export function createReleaseObservationMapSource(readRelease?: ReleaseReader, readPortalRelease?: PortalReleaseReader) {
   const source = `
-  SELECT o.id, o.task_id AS taskId, t.signal_id AS signalId, CASE WHEN s.subject_type='app' THEN s.subject_id END AS appId,
+  SELECT o.id, o.task_id AS taskId, t.signal_id AS signalId, o.acceptance_id AS acceptanceId,
+    CASE WHEN s.subject_type='app' THEN s.subject_id END AS appId,
     o.created_at AS createdAt, json_extract(o.input_json, '$.outcome') AS outcome, o.release_json AS releaseJson
   FROM improvement_release_observations o
   JOIN improvement_tasks t ON t.id=o.task_id AND t.author_user_id=o.author_user_id
@@ -45,7 +46,7 @@ export function createReleaseObservationMapSource(readRelease?: ReleaseReader, r
         return {
           node: {ref: objectRef({kind:'release_observation',id:row.id}), kind:'release_observation',
             title:'Portal ' + version, status:outcome.data, source:'core', observedAt:row.createdAt} satisfies MapObject,
-          signalId:row.signalId, taskId:row.taskId
+          signalId:row.signalId, taskId:row.taskId, acceptanceId:row.acceptanceId
         };
       }
       const snapshot = appReleaseEvidenceSchema.safeParse(raw);
@@ -65,7 +66,7 @@ export function createReleaseObservationMapSource(readRelease?: ReleaseReader, r
       return {
         node: {ref: objectRef({kind: 'release_observation', id: row.id}), kind: 'release_observation',
           title: version, status: outcome.data, source: 'core', observedAt: row.createdAt} satisfies MapObject,
-        releaseRef, signalId: row.signalId, taskId: row.taskId
+        releaseRef, signalId: row.signalId, taskId: row.taskId, acceptanceId:row.acceptanceId
       };
     };
   }

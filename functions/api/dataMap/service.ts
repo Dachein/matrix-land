@@ -1,4 +1,4 @@
-import {objectRef,parseObjectRef, type ObjectRef,type MapObject,type MapDetail,type MapPage} from '../../../src/shared/dataMap.ts';
+import {isImprovementEvidenceKind,objectRef,parseObjectRef, type ObjectRef,type MapObject,type MapDetail,type MapPage} from '../../../src/shared/dataMap.ts';
 import {HttpError,requireDb} from '../http.ts';
 import type {PagesContext} from '../env.ts';
 import {workspaceModulesFromEnv} from '../../../src/shared/workspaceModules.ts';
@@ -7,10 +7,13 @@ import type {OntologyDefinition} from '../../../src/shared/ontology.ts';
 import {readOntologyDependents} from '../ontology/dependents.ts';
 import {createReleaseObservationMapSource} from './releaseObservations.ts';
 import {createKnowledgeMapSource,type KnowledgeMapReader} from './knowledge.ts';
+import {improvementEvidenceSource} from './improvementEvidence.ts';
 
 type Row=Record<string,unknown>;
-type Deps<User extends {id:string}>={resolveCurrentUser(context:PagesContext):Promise<User>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean;readRelease?(context:PagesContext,user:User,appId:string,deploymentId:string):Promise<unknown>;readPortalRelease?(context:PagesContext,deploymentId:string):Promise<unknown>;knowledge?:KnowledgeMapReader};
+type Deps<User extends {id:string}>={resolveCurrentUser(context:PagesContext):Promise<User>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean;allowImprovementEvidence?:boolean;readRelease?(context:PagesContext,user:User,appId:string,deploymentId:string):Promise<unknown>;readPortalRelease?(context:PagesContext,deploymentId:string):Promise<unknown>;knowledge?:KnowledgeMapReader};
 type KnowledgeDetail=Awaited<ReturnType<ReturnType<typeof createKnowledgeMapSource>['read']>>;
+type EvidenceSource=ReturnType<typeof improvementEvidenceSource>;
+type EvidenceDetail=Awaited<ReturnType<EvidenceSource['event'|'verification']>>;
 const str=(value:unknown)=>typeof value==='string'?value:'';
 function rows(value:unknown):Row[]{if(!Array.isArray(value)||value.some(v=>!v||typeof v!=='object'||Array.isArray(v)))throw new HttpError(502,'data_map_source_invalid');return value;}
 function row(value:unknown):Row {if(!value||typeof value!=='object'||Array.isArray(value))throw new HttpError(502,'data_map_source_invalid');return value as Row;}
@@ -24,13 +27,19 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
   if(str(value.id)!==reference.id)throw new HttpError(502,'data_map_source_invalid');
   return {ref:objectRef(reference),kind:reference.kind,title:(str(value.title)||str(value.name)||str(value.displayName)||str(value.objective)||String(value.version??reference.id)).slice(0,240),status:str(value.status).slice(0,80),source:reference.kind==='run'?'runtime':['feedback','task','ontology_model','ontology_version'].includes(reference.kind)?'core':'apps',observedAt:new Date().toISOString()};
  }
- async function read(context:PagesContext,userId:string,reference:ObjectRef):Promise<{node:MapObject;raw:Row;knowledgeDetail?:KnowledgeDetail}>{
+ async function read(context:PagesContext,userId:string,reference:ObjectRef):Promise<{node:MapObject;raw:Row;knowledgeDetail?:KnowledgeDetail;evidenceDetail?:EvidenceDetail}>{
   requireModule(context,reference.kind);let value:Row;
   if(reference.kind==='knowledge_object'){
    const knowledgeDetail=await knowledge!.read(context,reference.id);
    return {node:knowledgeDetail.node,raw:{},knowledgeDetail};
   }
   const db=requireDb(context.env.DB);
+  if(isImprovementEvidenceKind(reference.kind)){
+   if(!deps.allowImprovementEvidence)throw new HttpError(403,'improvement_evidence_scope_required');
+   const source=improvementEvidenceSource(db,userId);
+   const evidenceDetail=reference.kind==='improvement_verification' ? await source.verification(reference.id) : await source.event(reference.kind,reference.id);
+   return {node:evidenceDetail.node,raw:{},evidenceDetail};
+  }
   if(reference.kind==='feedback'||reference.kind==='task'){
    const table=reference.kind==='feedback'?'improvement_signals':'improvement_tasks';
    const result=await db.prepare(`SELECT * FROM ${table} WHERE id=? AND author_user_id=?`).bind(reference.id,userId).first<Row>();
@@ -89,7 +98,7 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
     ?createReleaseObservationMapSource(appRelease ? (ctx,appId,id)=>appRelease(ctx,user,appId,id) : undefined,deps.readPortalRelease):undefined;
    if(reference.kind==='release_observation'&&!observationSource)throw new HttpError(readRelease?404:403,'data_map_release_observation_unavailable');
    const observation=reference.kind==='release_observation'?await observationSource!.read(context,user.id,reference.id):undefined;
-   const {node,raw,knowledgeDetail}=observation?{node:observation.node,raw:{} as Row,knowledgeDetail:undefined}:await read(context,user.id,reference);
+   const {node,raw,knowledgeDetail,evidenceDetail}=observation?{node:observation.node,raw:{} as Row,knowledgeDetail:undefined,evidenceDetail:undefined}:await read(context,user.id,reference);
    const result:MapDetail={schemaVersion:1,object:node,neighbors:[],edges:[],incomplete:false};
    const db=requireDb(context.env.DB);
    function connect(neighbor:MapObject,kind:MapDetail['edges'][number]['kind'],reverse=false){
@@ -115,6 +124,22 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
     await link({kind:'feedback',id:observation.signalId},'has_observation',true);
     await link({kind:'task',id:observation.taskId},'has_observation',true);
     if(observation.releaseRef)await link(observation.releaseRef,'observes_release');
+    if(deps.allowImprovementEvidence)await link({kind:'improvement_acceptance',id:observation.acceptanceId},'uses_acceptance');
+   }else if(evidenceDetail){
+    const item=evidenceDetail.row;
+    if('deliveryId' in item){
+     result.improvementEvidence={signalId:item.signalId,deliveryId:item.deliveryId};
+     const accepted=reference.kind==='improvement_acceptance';
+     await link({kind:'task',id:item.taskId},accepted?'has_acceptance':'has_delivery',true);
+     if(accepted)await link({kind:'improvement_delivery',id:item.deliveryId},'accepts_delivery');
+     try{
+      const verification=await improvementEvidenceSource(db,user.id).referencedVerification(item);
+      if(verification)connect(verification,'checks_candidate');
+     }catch{result.incomplete=true;}
+    }else{
+     result.improvementEvidence={signalId:item.signalId,suiteId:item.suiteId,suiteRevision:item.revision,candidateSha256:item.digest};
+     await link({kind:'task',id:item.taskId},'has_verification',true);
+    }
    }else if(reference.kind==='ontology_model'){
     await link(parseObjectRef(str(raw.sourceAppRef)),'sourced_from');
     await link({kind:'ontology_version',parentId:reference.id,id:String(raw.currentVersion)},'current_version');
@@ -153,7 +178,18 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
    }else if(reference.kind==='run'){
     await link({kind:'agent',id:reference.agentId!},'executed_by');
     if(str(raw.releaseId))await link({kind:'agent_version',id:str(raw.releaseId),parentId:reference.agentId!},'uses_version');
-   }else if(reference.kind==='task')await link({kind:'feedback',id:str(raw.signal_id)},'proposes',true);
+   }else if(reference.kind==='task'){
+    await link({kind:'feedback',id:str(raw.signal_id)},'proposes',true);
+    if(deps.allowImprovementEvidence){
+     try{
+      const latest=await improvementEvidenceSource(db,user.id).latest(reference.id);
+      if(latest){
+       await link({kind:'improvement_delivery',id:latest.deliveryId},'has_delivery');
+       if(latest.kind==='accepted')await link({kind:'improvement_acceptance',id:latest.id},'has_acceptance');
+      }
+     }catch{result.incomplete=true;}
+    }
+   }
    else if(reference.kind.endsWith('_version'))await link({kind:reference.kind==='app_version'?'app':'agent',id:reference.parentId!},'version_of');
    else if(reference.kind==='app'||reference.kind==='agent'){
     if(reference.kind==='app'&&deps.allowOntology!==false){

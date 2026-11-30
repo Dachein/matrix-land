@@ -13,6 +13,7 @@ export const verificationEn:Record<keyof typeof verificationZhCN,string>={
  jsonInvalid:'Check the JSON format of request and expected response bodies.',suiteInvalid:'Enter distinct behavior descriptions, valid paths, status codes, and bounded JSON content.',
  suiteChanged:'A new case version was published while you were editing. Review the current cases before deciding how to use your draft.',rebase:'Keep draft and submit against the latest version',
  candidates:'Candidate code',choose:'Choose a candidate bundle',noCandidate:'No candidate code saved yet.',newCandidate:'Submit candidate code',summary:'Change summary',
+ candidateOrigin:'Submitted through',candidatePortal:'Workspace',candidateMcp:'MCP Agent',candidateRuntime:'Agent Runtime',
  candidateHelp:'Submit bundled JavaScript modules: up to 16 files and 192 KiB total. Candidates receive no network, database, credentials, or other host capabilities. Saving does not run code.',
  moduleName:'Module filename',source:'JavaScript source',entrypoint:'Entry module',addModule:'Add module',saveCandidate:'Save candidate bundle',
  candidateInvalid:'Provide a summary, unique .js module names, an existing entry module, and nonempty source within file-count and total-size limits.',

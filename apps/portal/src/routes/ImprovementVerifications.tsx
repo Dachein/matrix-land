@@ -30,10 +30,10 @@ export function VerificationResultView({receipt,current}:{receipt:VerificationRe
  </article>;
 }
 
-export function ImprovementVerifications({signalId,readOnly,onChanged,onUseResult}:{signalId:string;readOnly:boolean;onChanged():void;onUseResult(receipt:VerificationReceipt):void}){
+export function ImprovementVerifications({signalId,initialCandidateId='',readOnly,onChanged,onUseResult}:{signalId:string;initialCandidateId?:string;readOnly:boolean;onChanged():void;onUseResult(receipt:VerificationReceipt):void}){
  const {t,locale}=useVerificationI18n();
  const [view,setView]=useState<VerificationPanel>(),[query,setQuery]=useState<VerificationQuery>({}),[revision,setRevision]=useState(0);
- const [candidateId,setCandidateId]=useState(''),[requestId,setRequestId]=useState(''),[historyId,setHistoryId]=useState('');
+ const [candidateId,setCandidateId]=useState(initialCandidateId),[requestId,setRequestId]=useState(''),[historyId,setHistoryId]=useState('');
  const [candidate,setCandidate]=useState<VerificationCandidateArtifact>(),[receipt,setReceipt]=useState<VerificationReceipt>(),[historical,setHistorical]=useState<VerificationSuiteArtifact>();
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[loadError,setLoadError]=useState<unknown>(),[actionError,setActionError]=useState<unknown>();
  const [editingSuite,setEditingSuite]=useState(false),[suiteDraft,setSuiteDraft]=useState<VerificationCaseDraft[]>(()=>[emptyVerificationCase()]),[suiteBase,setSuiteBase]=useState(0),[suiteConfirmed,setSuiteConfirmed]=useState(false);
@@ -72,6 +72,7 @@ export function ImprovementVerifications({signalId,readOnly,onChanged,onUseResul
   });
  }
  const candidates=view?.candidates??[],selection=candidate&&!candidates.some(item=>item.id===candidate.id)?[candidate,...candidates]:candidates;
+ const candidateOrigin=(kind:string)=>t(kind==='mcp'?'candidateMcp':kind==='runtime'?'candidateRuntime':'candidatePortal');
  return <section className="improvement-verification" aria-label={t('title')}>
   <div className="improvements-toolbar"><h3>{t('title')}</h3><Button size="compact" disabled={busy||loading} onClick={()=>setRevision(v=>v+1)}>{t('refresh')}</Button></div>
   <p>{t('help')}</p>
@@ -102,9 +103,10 @@ export function ImprovementVerifications({signalId,readOnly,onChanged,onUseResul
   </form>}
   {view&&<>
    <h4>{t('candidates')}</h4>
-   <FormField label={t('choose')}><SelectInput value={candidateId} disabled={busy||loading} onChange={e=>{setRunConfirmed(false);setCandidateId(e.target.value);}}><option value="">{t('choose')}</option>{selection.map(item=><option key={item.id} value={item.id}>{item.summary} · {item.sha256.slice(0,12)}</option>)}</SelectInput></FormField>
+   <FormField label={t('choose')}><SelectInput value={candidateId} disabled={busy||loading} onChange={e=>{setRunConfirmed(false);setCandidateId(e.target.value);}}><option value="">{t('choose')}</option>{selection.map(item=><option key={item.id} value={item.id}>{item.summary} · {candidateOrigin(item.actorKind)} · {item.sha256.slice(0,12)}</option>)}</SelectInput></FormField>
    {!selection.length&&<p>{t('noCandidate')}</p>}
-   {candidate&&<details><summary>{t('inspectCandidate')}</summary><p>{t('digest')}: <code>{candidate.sha256}</code></p><p>{t('entrypoint')}: <code>{candidate.candidate.entrypoint}</code></p>{candidate.candidate.modules.map(module=><div key={module.name}><h5>{module.name}</h5><pre>{module.source}</pre></div>)}</details>}
+   {candidate&&<><p>{t('candidateOrigin')} · {candidateOrigin(candidate.actorKind)} · <time dateTime={candidate.createdAt}>{new Date(candidate.createdAt).toLocaleString(locale)}</time></p>
+    <details><summary>{t('inspectCandidate')}</summary><p>{t('digest')}: <code>{candidate.sha256}</code></p><p>{t('entrypoint')}: <code>{candidate.candidate.entrypoint}</code></p>{candidate.candidate.modules.map(module=><div key={module.name}><h5>{module.name}</h5><pre>{module.source}</pre></div>)}</details></>}
    {!editingCandidate&&<Button disabled={locked} onClick={()=>{setRunConfirmed(false);setEditingCandidate(true);}}>{t('newCandidate')}</Button>}
   </>}
   {editingCandidate&&<form className="improvement-form" onSubmit={event=>{event.preventDefault();if(!candidateValid)return;void mutate(async()=>{const saved=await api.submit(signalId,candidateDraft,retryKey('candidate',candidateDraft));setCandidateId(saved.candidate.id);setCandidateDraft(newCandidate());setEditingCandidate(false);});}}>

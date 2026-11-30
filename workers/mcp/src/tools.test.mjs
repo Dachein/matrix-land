@@ -179,7 +179,7 @@ describe("Workspace MCP connection verification", () => {
   it("publishes the Workspace MCP catalog with independent public capability tools and resolves action routes", async () => {
     const tools = await mcpTools();
     const names = tools.map((tool) => tool.name);
-    assert.equal(names.length, 59);
+    assert.equal(names.length, 60);
     for (const name of ["models_list", "tools_image_generation", "tools_video_generation", "tools_web_search", "tools_web_reader", "tools_audio_asr", "tools_audio_tts", "tools_jev"]) {
       assert.ok(names.includes(name), `${name} should be public`);
     }
@@ -198,6 +198,7 @@ describe("Workspace MCP connection verification", () => {
     assert.ok(names.includes("mate_call"));
     assert.ok(names.includes("mate_builder_read"));
     assert.ok(names.includes("mate_builder_write"));
+    assert.ok(names.includes("improvement_submit_candidate"));
     assert.deepEqual(resolvePublicToolCall("apps_database", {
       action: "migration_apply",
       appId: "app-1",

@@ -12,6 +12,7 @@ export const verificationZhCN={
  jsonInvalid:'请检查请求与预期响应中的 JSON 格式。',suiteInvalid:'请填写不重复的行为说明、有效路径、状态码和有界 JSON 内容。',
  suiteChanged:'编辑期间，用例已发布新版本。请先核对最新用例，再决定如何处理草稿。',rebase:'保留草稿，基于最新版本提交',
  candidates:'候选代码',choose:'选择候选包',noCandidate:'尚未保存候选代码。',newCandidate:'提交候选代码',summary:'修改说明',
+ candidateOrigin:'提交渠道',candidatePortal:'工作区',candidateMcp:'MCP Agent',candidateRuntime:'Agent Runtime',
  candidateHelp:'提交已打包的 JavaScript 模块，最多 16 个文件、合计 192 KiB。候选代码不会获得网络、数据库、凭据或其他宿主能力。保存候选不会运行代码。',
  moduleName:'模块文件名',source:'JavaScript 源码',entrypoint:'入口模块',addModule:'增加模块',saveCandidate:'保存候选包',
  candidateInvalid:'请填写修改说明、唯一的 .js 模块名、已有入口和非空源码，并检查文件数量与总大小。',

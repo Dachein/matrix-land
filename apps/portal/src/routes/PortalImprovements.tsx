@@ -21,10 +21,10 @@ function useErrorMessage() {
   return (error: unknown) => t(error instanceof ImprovementError && error.status === 401 ? 'improve.error.auth' : error instanceof ImprovementError && error.status === 409 ? 'improve.error.conflict' : error instanceof ImprovementError && error.status === 404 ? 'improve.error.missing' : 'improve.error.general');
 }
 
-export function PortalImprovements() {
+export function PortalImprovements({signalId,candidateId}: {signalId?:string;candidateId?:string} = {}) {
   const { t, locale } = useI18n(), message = useErrorMessage();
   const [items, setItems] = useState<ImprovementSignal[]>([]), [cursor, setCursor] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string>(), [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState(signalId), [creating, setCreating] = useState(false);
   const [revision, setRevision] = useState(0), [loading, setLoading] = useState(true), [error, setError] = useState<unknown>();
   const [moreBusy, setMoreBusy] = useState(false);
   const epoch = useRef(0);
@@ -65,7 +65,7 @@ export function PortalImprovements() {
         {cursor && <Button onClick={() => void more()} isLoading={moreBusy} disabled={loading}>{t('improve.more')}</Button>}
       </section>
       <section className="improvements-content" aria-label={t('improve.details')}>
-        {creating ? <FeedbackForm onSaved={saved} onCancel={() => setCreating(false)} /> : selected ? <ImprovementDetails key={selected} id={selected} candidates={items} onNavigate={setSelected} onMerged={targetId => {setSelected(targetId);setRevision(value => value + 1);}} onProposed={() => setItems(current => current.map(item => item.id === selected ? { ...item, status: 'proposed' } : item))} /> : <EmptyState title={t('improve.choose')} description={t('improve.chooseHint')} />}
+        {creating ? <FeedbackForm onSaved={saved} onCancel={() => setCreating(false)} /> : selected ? <ImprovementDetails key={selected} id={selected} candidateId={selected===signalId?candidateId:undefined} candidates={items} onNavigate={setSelected} onMerged={targetId => {setSelected(targetId);setRevision(value => value + 1);}} onProposed={() => setItems(current => current.map(item => item.id === selected ? { ...item, status: 'proposed' } : item))} /> : <EmptyState title={t('improve.choose')} description={t('improve.chooseHint')} />}
       </section>
     </div>
   </section>;
@@ -98,7 +98,7 @@ function FeedbackForm({ onSaved, onCancel }: { onSaved(signal: ImprovementSignal
   </form>;
 }
 
-function ImprovementDetails({ id, onProposed, candidates, onNavigate, onMerged }: { id: string; onProposed(): void; candidates: ImprovementSignal[]; onNavigate(id:string):void; onMerged(id:string):void }) {
+function ImprovementDetails({ id, candidateId, onProposed, candidates, onNavigate, onMerged }: { id: string; candidateId?: string; onProposed(): void; candidates: ImprovementSignal[]; onNavigate(id:string):void; onMerged(id:string):void }) {
   const { t, locale } = useI18n(), message = useErrorMessage();
   const [detail, setDetail] = useState<ImprovementDetail>(), [revision, setRevision] = useState(0), [loading, setLoading] = useState(true), [error, setError] = useState<unknown>();
   const [objective, setObjective] = useState(''), [criteria, setCriteria] = useState(''), [busy, setBusy] = useState(false);
@@ -137,7 +137,7 @@ function ImprovementDetails({ id, onProposed, candidates, onNavigate, onMerged }
         <Button type="submit" variant="primary" isLoading={busy} disabled={loading || !objective.trim() || !criteria.trim()}>{t('improve.propose')}</Button>
       </form>}
       {detail.task && <ImprovementExecutions key={`execution:${id}`} signalId={id} readOnly={Boolean(detail.signal.mergedInto)} onUseRun={setSuggestedRun} />}
-      {detail.task && <ImprovementVerifications key={`verification:${id}`} signalId={id} readOnly={Boolean(detail.signal.mergedInto)} onChanged={()=>{setSuggestedVerification(undefined);setVerificationRevision(value=>value+1);}} onUseResult={setSuggestedVerification} />}
+      {detail.task && <ImprovementVerifications key={`verification:${id}`} signalId={id} initialCandidateId={candidateId} readOnly={Boolean(detail.signal.mergedInto)} onChanged={()=>{setSuggestedVerification(undefined);setVerificationRevision(value=>value+1);}} onUseResult={setSuggestedVerification} />}
       {detail.task && <ImprovementDeliveries key={`delivery:${id}`} signalId={id} readOnly={Boolean(detail.signal.mergedInto)} suggestedRun={suggestedRun} suggestedVerification={suggestedVerification} verificationRevision={verificationRevision} />}
       <ImprovementSources readOnly={Boolean(detail.signal.mergedInto)} signalId={id} sources={detail.sources} onAttached={() => setRevision(value => value + 1)} />
       <ImprovementMerge detail={detail} candidates={candidates} onNavigate={onNavigate} onMerged={onMerged} />

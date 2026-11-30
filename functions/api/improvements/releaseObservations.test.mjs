@@ -17,6 +17,8 @@ import { dispatchDataMapRoutes } from '../dataMap/routes.ts';
 import { objectRef } from '../../../src/shared/dataMap.ts';
 import { signAppsToken } from '../appsProxy/tokenSigner.ts';
 import { callPublicMcpTool } from '../../../workers/mcp/src/tools.ts';
+import { handleWorkspaceMcpWorkerRequest } from '../../../workers/mcp/src/worker.ts';
+import { signMcpAccessToken } from '../../../workers/auth/src/token.ts';
 
 const bundle = await build({entryPoints:['workers/apps/src/worker.ts'],bundle:true,write:false,format:'esm',platform:'neutral',logLevel:'silent'});
 const {handleAppsWorkerRequest} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
@@ -376,4 +378,144 @@ test('workspace feedback can observe the verified Portal build and trace it priv
   f.env.WORKSPACE_ORG_ID='another-org';
   await assert.rejects(f.api.read(f.ctx(),signal.id),{status:404});
   await assert.rejects(f.dataMapApi.detail(f.ctx(),reference),{status:404});
+});
+
+test('Agents trace workspace observations and verify historical feedback windows through the installed Portal marker', async t => {
+  t.mock.timers.enable({apis:['Date'],now:new Date(timestamp)});
+  const f = await fixture(t);
+  Object.assign(f.env,{PORTAL_URL:'https://portal.test',WORKSPACE_ORG_ID:'org',WORKSPACE_MODULES_JSON:'[]',
+    MATE_RUNTIME_SERVICE_TOKEN:'synthetic-runtime-release-context-token',AUTH_ISSUER:'https://auth.test',
+    AUTH_WORKER_URL:'https://auth.test',MCP_RESOURCE_URL:'https://mcp.test',MCP_INTROSPECTION_TOKEN:'test-introspection',
+    MCP_ACCESS_JWT_SECRET:'synthetic-release-context-jwt-secret'});
+  const activityTable=readFileSync('schemas/core/0001_initial.sql','utf8').match(/CREATE TABLE activity_events \([\s\S]*?\n\);/)[0];
+  f.core.database.exec(activityTable);
+  let marker;
+  const receipt = version => {
+    const deploymentId=crypto.randomUUID();
+    marker={schemaVersion:1,id:crypto.randomUUID()};
+    f.core.database.prepare('INSERT INTO portal_release_receipts VALUES(?,?,?,?,?,?,?)')
+      .run(deploymentId,marker.id,'org',version,'b'.repeat(64),digest,new Date().toISOString());
+    return deploymentId;
+  };
+  f.env.ASSETS={fetch:async()=>Response.json(marker)};
+  const {signal}=await f.improvements.create(f.ctx({title:'Studio ownership inbox',description:'Workspace issue'}));
+  await f.improvements.propose(f.ctx({objective:'Fix inbox',acceptanceCriteria:'Empty inbox loads'}),signal.id);
+  const delivery=await f.deliveries.submit(f.ctx({baseRevision:0,report}),signal.id);
+  const acceptance=await f.deliveries.review(f.ctx({decision:'accepted',baseRevision:1,deliveryId:delivery.eventId,reason:'Reviewed',confirmed:true}),signal.id);
+  const submit=async deploymentId => f.api.submit(f.ctx({...f.payload(acceptance.eventId),deploymentId}),signal.id);
+  const first=await submit(receipt('0.1.0'));
+  t.mock.timers.tick(1000);
+  const {signal:followUp}=await f.improvements.create(f.ctx({title:'Inbox failed to refresh',description:'Private follow-up body'}));
+  await f.improvements.merge(f.ctx({targetId:signal.id,reason:'Same inbox behavior'}),followUp.id);
+  t.mock.timers.tick(1000);
+  const second=await submit(receipt('0.2.0'));
+
+  const reads=[];
+  let publicMarker=()=>Response.json(marker);
+  let currentToken, connectionActive=true;
+  t.mock.method(globalThis,'fetch',async (input,init)=>{
+    const request=new Request(input,init);
+    if (request.url==='https://auth.test/v1/mcp/tokens/introspect') {
+      assert.equal(request.method,'POST');
+      assert.equal(request.headers.get('authorization'),'Bearer test-introspection');
+      assert.deepEqual(await request.json(),{token:currentToken});
+      return Response.json({active:connectionActive,clientId:'workspace-ai-mcp',connectionId:'release-connection',principal:{sub:'alice',role:'member'}});
+    }
+    assert.equal(request.url,'https://portal.test'+portalReleaseMarkerPath);
+    assert.equal(request.method,'GET');
+    assert.equal(request.redirect,'error');
+    assert.equal(request.headers.has('authorization'),false);
+    assert.equal(request.headers.has('cookie'),false);
+    reads.push(request);
+    return publicMarker();
+  });
+  const improvementScope='workspace:improvements:read', mapScope='workspace:data-map:read';
+  const principal={sub:'alice',orgId:'org',scopes:[improvementScope,mapScope]};
+  const tool=(name,args,p=principal)=>callPublicMcpTool(name,args,f.env,p);
+  const list=(args={},p=principal)=>tool('improvement_read',{action:'release_observations',id:signal.id,...args},p);
+  const select=(observationId,p=principal)=>tool('improvement_read',{action:'release_follow_ups',id:signal.id,observationId},p);
+  const feedback=objectRef({kind:'feedback',id:signal.id});
+  const map=(ref,p=principal)=>tool('data_map_read',{action:'get',ref},p);
+  await assert.rejects(list({}, {...principal,scopes:[mapScope]}),{status:403});
+  await assert.rejects(list({}, {...principal,sub:'bob'}),{status:404});
+  await assert.rejects(list({}, {...principal,orgId:'another-org'}),{status:404});
+  await assert.rejects(list({url:'https://attacker.test/'}),{status:400});
+  await assert.rejects(list({before:0}),{status:400});
+  await assert.rejects(select(crypto.randomUUID()),{status:404});
+  assert.equal((await map(feedback,{...principal,scopes:[mapScope]})).neighbors.some(n=>n.kind==='release_observation'),false);
+  assert.equal(reads.length,0);
+
+  const page=await list({}, {...principal,scopes:[improvementScope]});
+  assert.deepEqual(page.observations.map(o=>[o.id,o.recordedRelease.version,o.currentReleaseStatus]),
+    [[second.id,'0.2.0','published'],[first.id,'0.1.0',null]]);
+  assert.deepEqual(page.followUps.related,[]);
+  assert.doesNotMatch(JSON.stringify(page),/Empty inbox opened|Private follow-up body/);
+  const earlier=await select(first.id);
+  assert.equal(earlier.observation.currentReleaseStatus,'superseded');
+  assert.equal(earlier.followUps.related[0].id,followUp.id);
+  assert.equal(earlier.followUps.through,page.observations[0].recordedAt);
+  assert.doesNotMatch(JSON.stringify(earlier),/Empty inbox opened|Private follow-up body/);
+  assert.equal((await list({before:2})).observations[0].id,first.id);
+  const beforeMap=reads.length;
+  assert.equal((await map(feedback)).neighbors.filter(n=>n.kind==='release_observation').length,2);
+  assert.equal(reads.length-beforeMap,1);
+  const node=await map(earlier.observation.mapRef);
+  assert.equal(node.object.title,'Portal 0.1.0');
+  assert.equal(node.edges.some(edge=>edge.from===feedback && edge.to===earlier.observation.mapRef),true);
+  assert.doesNotMatch(JSON.stringify(node),/artifactSha256|Empty inbox opened/);
+
+  const runtime=await handleWorkspaceMcpWorkerRequest(new Request('https://mcp.test/internal/runtime/workspace-pass/tools/improvement_read',{
+    method:'POST', headers:{authorization:'Bearer '+f.env.MATE_RUNTIME_SERVICE_TOKEN,'content-type':'application/json',
+      'x-workspace-runtime-user-id':'alice','x-workspace-runtime-org-id':'org','x-workspace-runtime-mate-id':'coordinator'},
+    body:JSON.stringify({action:'release_follow_ups',id:signal.id,observationId:first.id})
+  }),f.env,{waitUntil(){}});
+  assert.equal(runtime.status,200,await runtime.clone().text());
+  assert.deepEqual(await runtime.json(),earlier);
+  assert.equal(f.core.database.prepare('SELECT count(*) AS n FROM improvement_release_observations').get().n,2);
+
+  currentToken=await signMcpAccessToken(f.env,{typ:'mcp_access',iss:'https://auth.test',aud:'workspace-mcp',resource:'https://mcp.test',
+    org_id:'org',sub:'alice',client_id:'workspace-ai-mcp',connection_id:'release-connection',agent_type:'codex',
+    scopes:[improvementScope,mapScope],exp:Math.floor(Date.now()/1000)+120});
+  const rpc=(method,params)=>handleWorkspaceMcpWorkerRequest(new Request('https://mcp.test/mcp',{
+    method:'POST',headers:{authorization:'Bearer '+currentToken,'content-type':'application/json'},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})
+  }),f.env,{waitUntil(){}});
+  const toolsResponse=await (await rpc('tools/list')).json();
+  const releaseTool=toolsResponse.result.tools.find(item=>item.name==='improvement_read');
+  assert.match(JSON.stringify(releaseTool.inputSchema),/release_follow_ups/);
+  const rpcArgs={name:'improvement_read',arguments:{action:'release_follow_ups',id:signal.id,observationId:first.id}};
+  const overHttp=await (await rpc('tools/call',rpcArgs)).json();
+  assert.equal(overHttp.result.isError,false,JSON.stringify(overHttp));
+  assert.deepEqual(JSON.parse(overHttp.result.content[0].text),earlier);
+  connectionActive=false;
+  const readsBeforeRevocation=reads.length;
+  assert.equal((await rpc('tools/call',rpcArgs)).status,401);
+  assert.equal(reads.length,readsBeforeRevocation);
+
+  publicMarker=()=>new Response('<html>untracked build</html>',{headers:{'content-type':'text/html'}});
+  await assert.rejects(select(first.id),{status:404});
+  assert.equal((await map(feedback)).neighbors.some(n=>n.kind==='release_observation'),false);
+  publicMarker=()=>Response.json({...marker,id:'x'.repeat(4096)});
+  await assert.rejects(list(),{status:502,message:'portal_release_marker_invalid'});
+  const degraded=await map(feedback);
+  assert.equal(degraded.incomplete,true);
+  assert.equal(degraded.neighbors.some(n=>n.kind==='release_observation'),false);
+  f.env.PORTAL_URL='https://portal.test/another-path';
+  const beforeBadOrigin=reads.length;
+  await assert.rejects(list(),{status:503,message:'portal_release_source_unavailable'});
+  assert.equal(reads.length,beforeBadOrigin);
+});
+
+test('Agent release context rechecks current Apps access and keeps evidence text private', async t => {
+  const f=await fixture(t),acceptance=await f.reviews('accepted',1);
+  const saved=await f.api.submit(f.ctx(f.payload(acceptance.eventId)),f.signal.id);
+  const principal={sub:'alice',email:'alice@test.invalid',scopes:['workspace:improvements:read']};
+  const get=(action,extra={})=>callPublicMcpTool('improvement_read',{action,id:f.signal.id,...extra},f.env,principal);
+  const page=await get('release_observations');
+  assert.equal(page.observations[0].recordedRelease.artifactSha256,digest);
+  assert.equal(page.observations[0].currentReleaseStatus,'published');
+  assert.doesNotMatch(JSON.stringify(page),/Empty inbox opened|never-return/);
+  f.apps.database.exec("UPDATE apps_apps SET owner_user_id='bob' WHERE id='studio'");
+  await assert.rejects(get('release_observations'),{status:404});
+  await assert.rejects(get('release_follow_ups',{observationId:saved.id}),{status:404});
 });

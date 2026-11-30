@@ -158,7 +158,7 @@ export async function callMcpTool(
 ) {
   if (['ontology_list','ontology_get','ontology_validate','ontology_dependents','ontology_records','ontology_record','ontology_related_records','ontology_incoming','ontology_referrers'].includes(name)) return callOntologyTool(name,args,env,principal);
   if (['data_map_schema','data_map_list','data_map_get'].includes(name)) return callDataMapTool(name,args,env,principal);
-  if (['improvement_list','improvement_get','improvement_executions','improvement_submit','improvement_propose','improvement_merge','improvement_deliveries','improvement_deliver','improvement_verifications','improvement_verification_result','improvement_submit_candidate'].includes(name)) return callImprovementTool(name,args,env,principal,requestId);
+  if (['improvement_list','improvement_get','improvement_executions','improvement_submit','improvement_propose','improvement_merge','improvement_deliveries','improvement_deliver','improvement_verifications','improvement_verification_result','improvement_submit_candidate','improvement_release_observations','improvement_release_follow_ups'].includes(name)) return callImprovementTool(name,args,env,principal,requestId);
   if (isRemovedPublicTool(name)) {
     throw new HttpError(404, "unknown_mcp_tool");
   }

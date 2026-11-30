@@ -8,6 +8,7 @@ import type {createOntologySourceClient} from './sourceApp.ts';
 import {assertDatasetMapping,assertSourceMapping,mapSourceRecord} from './mapping.ts';
 import {encodeRecordCursor,decodeRecordCursor} from './recordCursor.ts';
 import {readOntologyRelationship} from './relationships.ts';
+import {readOntologyDependents} from './dependents.ts';
 
 type Identity={id:string;role:string};
 type VersionRow={modelKey:string;version:number;definitionJson:string;changeNote:string;createdAt:string;digest:string;createdBy:string};
@@ -22,6 +23,17 @@ export function createOntologyApi(deps:{resolveCurrentUser(context:PagesContext)
  }
  async function readVersion(context:PagesContext,key:string,number:number){const row=await requireDb(context.env.DB).prepare(`SELECT ${versionProjection} FROM ontology_versions WHERE model_key=? AND version=?`).bind(key,number).first<VersionRow>();if(!row)throw new HttpError(404,'ontology_version_not_found');return version(row);}
  return{
+  async dependents(context:PagesContext,key:string){
+   const user=await identity(context);
+   const params=new URL(context.request.url).searchParams;
+   for(const name of params.keys())if(!['version','after'].includes(name)||params.getAll(name).length!==1)throw new HttpError(400,'ontology_input_invalid');
+   const rawVersion=params.get('version')??'',number=Number(rawVersion);
+   if(!/^[1-9]\d{0,5}$/.test(rawVersion)||number>100000)throw new HttpError(400,'ontology_version_invalid');
+   await readableModel(context,key);
+   await readVersion(context,key,number);
+   return readOntologyDependents(context,user.id,{modelKey:key,version:number},params.get('after'),
+    app=>deps.resolveSource(context,app));
+  },
   async related(context:PagesContext,key:string){
    const user=await identity(context);await readableModel(context,key);
    const params=new URL(context.request.url).searchParams;

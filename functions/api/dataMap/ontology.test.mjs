@@ -40,3 +40,15 @@ test('model graph fanout is bounded and invalid parents or duplicate inputs are 
  for(const params of [{kind:'ontology_version'},{kind:'ontology_version',parent:'ml:v1:app:crm'},{kind:'ontology_model',parent:'ml:v1:agent:agent'},{kind:'ontology_model',url:'https://other.test'}])await assert.rejects(()=>f.map.list(f.ctx(params)),{status:400});
  const duplicate=f.ctx();duplicate.request=new Request('https://portal.test/api/data-map?kind=ontology_model&kind=app');await assert.rejects(()=>f.map.list(duplicate),{status:400});
 });
+
+test('model version graph shows incoming pins only from authorized sources',async t=>{
+ const f=await ontologyMapFixture(t);
+ const target='ml:v1:ontology_version:accounts_model:1';
+ const source='ml:v1:ontology_version:crm_model:1';
+ const view=await f.map.detail(f.ctx(),target);
+ assert.ok(view.edges.some(edge=>edge.kind==='references_model'&&edge.from===source&&edge.to===target));
+ f.deniedModels.add('ml:v1:app:crm');
+ const revoked=await f.map.detail(f.ctx(),target);
+ assert.equal(revoked.neighbors.some(node=>node.ref===source),false);
+ assert.equal(revoked.edges.some(edge=>edge.from===source),false);
+});

@@ -3,6 +3,7 @@ import {datasetFixture,datasetManifest} from '../../../sdk/auth/datasets.fixture
 import {createOntologySourceClient} from './sourceApp.ts';
 import {createOntologyApi} from './service.ts';
 import {HttpError} from '../http.ts';
+import {readFileSync} from 'node:fs';
 
 /** Two independent SQLite-backed Apps and real dataset SDKs; registry/token issuer are local fixtures. */
 export async function relationshipFixture(t){
@@ -32,6 +33,7 @@ export async function relationshipFixture(t){
  const origin={schemaVersion:1,label:'CRM model',description:'Synthetic relationship acceptance',sourceAppRef:'ml:v1:app:crm',sourceBinding:crm.binding,types:[{...target.types[0],key:'customer',label:'Customer',properties:[...target.types[0].properties,{key:'accounts',label:'Account references',sourceField:'related_ids',type:'string[]',required:false}]}],relations:[{key:'accounts',label:'Linked accounts',fromType:'customer',fromProperty:'accounts',toType:'account',targetModel:{key:'accounts_model',version:1},cardinality:'many'},{key:'local',label:'Local customer',fromType:'customer',fromProperty:'id',toType:'customer',cardinality:'one'}],actions:[]};
  const publish=(key,definition,baseVersion=0)=>api.publish(context({},'alice',{definition,baseVersion,changeNote:'Fixture version'}),key);
  await publish('accounts_model',target);await publish('crm_model',origin);
+ db.database.exec(readFileSync(new URL('../../../schemas/core/0014_ontology_reverse_dependencies.sql',import.meta.url),'utf8'));
  const read=(params={},user='alice')=>api.related(context({version:'1',relation:'accounts',id:'a',...params},user),'crm_model');
  return {api,db,env,crm,accounts,origin,target,references,deniedModels,publish,context,read};
 }

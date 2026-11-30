@@ -4,6 +4,7 @@ import type {PagesContext} from '../env.ts';
 import {workspaceModulesFromEnv} from '../../../src/shared/workspaceModules.ts';
 import {createOntologyMapSource} from './ontology.ts';
 import type {OntologyDefinition} from '../../../src/shared/ontology.ts';
+import {readOntologyDependents} from '../ontology/dependents.ts';
 
 type Row=Record<string,unknown>;
 type Deps={resolveCurrentUser(context:PagesContext):Promise<{id:string}>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean};
@@ -70,8 +71,14 @@ export function createDataMapApi(deps:Deps){
    const user=await deps.resolveCurrentUser(context),reference=ref(value),{node,raw}=await read(context,user.id,reference);
    const result:MapDetail={schemaVersion:1,object:node,neighbors:[],edges:[],incomplete:false};
    const db=requireDb(context.env.DB);
+   function connect(neighbor:MapObject,kind:MapDetail['edges'][number]['kind'],reverse=false){
+    if(neighbor.ref===node.ref)return;
+    if(!result.neighbors.some(n=>n.ref===neighbor.ref))result.neighbors.push(neighbor);
+    const edge={from:reverse?neighbor.ref:node.ref,to:reverse?node.ref:neighbor.ref,kind};
+    if(!result.edges.some(e=>e.from===edge.from&&e.to===edge.to&&e.kind===kind))result.edges.push(edge);
+   }
    async function link(target:ObjectRef,kind:MapDetail['edges'][number]['kind'],reverse=false){
-    try{if(objectRef(target)===node.ref)return;const {node:neighbor}=await read(context,user.id,target);if(!result.neighbors.some(n=>n.ref===neighbor.ref))result.neighbors.push(neighbor);const edge={from:reverse?neighbor.ref:node.ref,to:reverse?node.ref:neighbor.ref,kind};if(!result.edges.some(e=>e.from===edge.from&&e.to===edge.to&&e.kind===kind))result.edges.push(edge);}
+    try{if(objectRef(target)===node.ref)return;const {node:neighbor}=await read(context,user.id,target);connect(neighbor,kind,reverse);}
     catch(error){if(error instanceof HttpError&&[400,403,404].includes(error.status))return;result.incomplete=true;}
    }
    if(reference.kind==='ontology_model'){
@@ -84,6 +91,20 @@ export function createDataMapApi(deps:Deps){
     const targets=[...new Map(definition.relations.filter(r=>r.targetModel).map(r=>[r.targetModel!.key+':'+r.targetModel!.version,r.targetModel!])).values()];
     if(targets.length>10)result.incomplete=true;
     for(const target of targets.slice(0,10))await link({kind:'ontology_version',parentId:target.key,id:String(target.version)},'references_model');
+    try{
+     const incoming=await readOntologyDependents(context,user.id,{modelKey:reference.parentId!,version:Number(reference.id)},null,
+      appRef=>{
+       const app=parseObjectRef(appRef);
+       if(app.kind!=='app')throw new HttpError(502,'data_map_source_invalid');
+       return read(context,user.id,app);
+      });
+     if(incoming.nextCursor)result.incomplete=true;
+     for(const source of incoming.dependents){
+      const id=String(source.version);
+      const neighbor=project({kind:'ontology_version',parentId:source.modelKey,id},{id,name:source.label+' · v'+id,status:'published'});
+      connect(neighbor,'references_model',true);
+     }
+    }catch{result.incomplete=true;}
    }else if(reference.kind==='feedback'){
     const task=await db.prepare('SELECT id FROM improvement_tasks WHERE signal_id=? AND author_user_id=?').bind(reference.id,user.id).first<{id:string}>();if(task)await link({kind:'task',id:task.id},'proposes');
     if(raw.subject_type==='app'||raw.subject_type==='agent'){try{const target={kind:raw.subject_type,id:str(raw.subject_id)} as ObjectRef;objectRef(target);await link(target,'reports_on');}catch{/* Unverified reporter coordinates are not graph objects. */}}

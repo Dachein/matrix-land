@@ -41,3 +41,31 @@ Import `LiteLlmAdminPage` and `LiteLlmUiHost` from `@matrixland/admin-litellm/ui
 The layout CSS is scoped to `[data-litellm-admin]` and uses the MatrixLand `--portal-*` / `--fw-*` theme tokens. A different host supplies equivalent tokens and primitive styles, or its own theme. The package does not import Portal CSS, route types, identity contexts, global caches, or database drivers. The MatrixLand adapter lives in `apps/portal/src/admin/gateway/uiHost.tsx`; `PortalAdminGateway.tsx` only passes session, locale and route state.
 
 `test/ui.test.mjs` copies the source to a temporary directory outside the repository, bundles it with only declared peer dependencies, rejects application-file dependencies and renders it with a separate host. It covers role denial, loading, both locales, token editing, usage/allocations and translation placeholders. Browser acceptance additionally exercises real UI events against the actual plugin service with a synthetic provider; it does not certify a live LiteLLM installation.
+
+
+## Host lifecycle admission
+
+MatrixLand now persists administration enable/disable decisions in the host's core
+`admin_plugin_events` history. The plugin package still has no database dependency.
+Every versioned management request and legacy `llm-gateway/admin/*` request checks
+that policy before dispatch, including ticket downloads. No policy cache is used.
+This gates token/limit/usage/export administration; it does not stop model calls,
+revoke end-user tokens, disable self-service operations or cancel requests already
+sent. Existing provider configuration and history remain intact.
+
+The administrator page `/admin/plugins` exposes the policy, dependency state and
+change history. `/api/admin/plugins/litellm/lifecycle` supports GET (20 events per
+page, `before` revision cursor) and POST (`enabled`, `baseRevision`, `pluginVersion`,
+`reason`, plus an `Idempotency-Key`). The host obtains the actor from its verified
+admin session. A single append atomically records state and audit evidence;
+concurrent changes against a stale revision return 409. Retries with the same key
+and payload do not append again. Changing the payload with that key returns 409.
+The database rejects updates/deletes of history. No event means initial policy
+allows management only when installation module/configuration requirements pass.
+Missing lifecycle storage fails closed; apply core migration 0010 before serving
+this host release. Re-enabling requires the models module and provisioning config.
+
+This is admission control for a bundled, reviewed plugin. It does not install or
+uninstall software, download arbitrary code, delete credentials, or provision an
+upstream service. Independent deployments and other hosts must implement their own
+admission, authentication, persistence and audit policy before calling the package.

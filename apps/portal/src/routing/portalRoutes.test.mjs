@@ -32,3 +32,9 @@ it('data map route round-trips as an independent workspace destination',()=>{
  assert.equal(portalRoutePath(route),'/data-map');
  assert.equal(navKeyForRoute(route),'data-map');
 });
+
+
+it("administration plugins route is independent of optional models",()=>{
+ assert.deepEqual(parsePortalRoute("/admin/plugins"),{page:"admin-plugins"});
+ assert.equal(portalRoutePath({page:"admin-plugins"}),"/admin/plugins");
+});

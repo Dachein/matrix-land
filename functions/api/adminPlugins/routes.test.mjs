@@ -1,10 +1,16 @@
-import test from 'node:test';
+import test, {after} from 'node:test';
+import {readFileSync} from 'node:fs';
+import {TestD1} from '../../../tests/integrations/fixtures.mjs';
+const db=new TestD1(new URL('../../../schemas/core/0001_initial.sql',import.meta.url));
+db.database.exec(readFileSync(new URL('../../../schemas/core/0010_admin_plugin_lifecycle.sql',import.meta.url),'utf8'));
+db.database.prepare("INSERT INTO teams(id,name,slug) VALUES('team-ai-adoption','Synthetic team','synthetic')").run();
+after(()=>db.database.close());
 import assert from 'node:assert/strict';
 import {createAdminPluginDispatcher,dispatchAdminPluginRoutes} from './routes.ts';
 import {dispatchApiRoute} from '../routes.ts';
 import {createLlmGatewayServices} from '../llmGateway/api.ts';
 const prefix='admin/plugins/litellm/v1';
-const ctx=(path=prefix,method='GET',env={},headers={})=>({request:new Request('https://portal.test/api/'+path,{method,headers}),env:{AUTH_WORKER_URL:'https://auth.test',WORKSPACE_MODULES_JSON:'["models"]',LITELLM_URL:'https://litellm.test',LITELLM_PROVISIONING_KEY:'private-fixture-key',...env}});
+const ctx=(path=prefix,method='GET',env={},headers={})=>({request:new Request('https://portal.test/api/'+path,{method,headers}),env:{DB:db,AUTH_WORKER_URL:'https://auth.test',WORKSPACE_MODULES_JSON:'["models"]',LITELLM_URL:'https://litellm.test',LITELLM_PROVISIONING_KEY:'private-fixture-key',...env}});
 const never=new Proxy({},{get(){throw Error('handler-must-not-run');}});
 
 test('actual portal admission requires authentication for discovery, reads, writes and ticket downloads',async()=>{

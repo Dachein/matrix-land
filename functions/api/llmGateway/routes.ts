@@ -1,5 +1,6 @@
 import {dispatchLiteLlmAdmin} from "../../../packages/admin-litellm/src/plugin.ts";
 import type { ApiRouteHandler } from "../routeTypes.ts";
+import {requireLiteLlmAdmission} from "../adminPlugins/lifecycle.ts";
 
 export const dispatchLlmGatewayRoutes: ApiRouteHandler = async (context, services, path) => {
   if (context.request.method === "GET" && path === "llm-gateway/model-catalog") {
@@ -72,10 +73,13 @@ export const dispatchLlmGatewayRoutes: ApiRouteHandler = async (context, service
     return await services.llmGatewayAccessApi.rotateAccessToken(context, rotateMatch[1]);
   }
 
-  if(path.startsWith("llm-gateway/admin/"))return dispatchLiteLlmAdmin(context,{
+  if(path.startsWith("llm-gateway/admin/")){
+   await requireLiteLlmAdmission(context.env.DB);
+   return dispatchLiteLlmAdmin(context,{
     allocations:services.llmGatewayAdminAllocationsApi,
     usage:services.llmGatewayAdminUsageApi
-  },path.slice("llm-gateway/admin/".length));
+   },path.slice("llm-gateway/admin/".length));
+  }
 
   return undefined;
 };

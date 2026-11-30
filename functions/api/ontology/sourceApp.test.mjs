@@ -35,3 +35,9 @@ test('catalog works with dedicated resource header and refuses tampered publicat
  assert.equal((await source.data(context,'ml:v1:app:crm',f.binding,'customers',{id:'a'})).records.length,1);
  f.binding.manifestSha256='0'.repeat(64);await assert.rejects(()=>source.catalog(context,'ml:v1:app:crm'),{status:502});
 });
+
+test('source transport honors request cancellation before issuing downstream credentials or reads',async t=>{
+ const f=datasetFixture(t),source=client(f),controller=new AbortController();controller.abort();
+ const cancelled={...context,request:new Request(context.request,{signal:controller.signal})};
+ await assert.rejects(()=>source.catalog(cancelled,'ml:v1:app:crm'),{status:502});assert.equal(f.calls.length,0);
+});

@@ -1,3 +1,4 @@
+import {OntologyRelationTarget} from './OntologyRelationTarget';
 import {updateOntologyType} from '../../../../src/portal/ontology/editor';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {ontologyDefinitionSchema,type OntologyDefinition,type OntologyField} from '../../../../src/shared/ontology';
@@ -21,7 +22,7 @@ export function OntologyEditor({modelKey,baseVersion,definition,onSaved,onCancel
  const typeChange=(i:number,value:Partial<OntologyDefinition['types'][number]>)=>setDraft(current=>updateOntologyType(current,i,value));
  async function save(e:FormEvent){e.preventDefault();const parsed=ontologyDefinitionSchema.safeParse(draft);if(!parsed.success){setError(t('ontology.invalid')+' '+parsed.error.issues.map(i=>i.path.join('.')).slice(0,4).join(', '));return;}
   setBusy(true);setError('');const fingerprint=JSON.stringify({key,baseVersion,definition:parsed.data,note});if(attempt.current.fingerprint!==fingerprint)attempt.current={fingerprint,key:crypto.randomUUID()};
-  try{await ontologyClient.publish(key,baseVersion,parsed.data,note,attempt.current.key);onSaved(key);}catch(e){setError(t(e instanceof OntologyError&&e.code==='ontology_mapping_incompatible'?'ontology.data.mappingError':e instanceof OntologyError&&e.code==='ontology_source_version_changed'?'ontology.data.versionError':e instanceof OntologyError&&e.status===409?'ontology.conflict':'ontology.failed'));}finally{setBusy(false);}
+  try{await ontologyClient.publish(key,baseVersion,parsed.data,note,attempt.current.key);onSaved(key);}catch(e){setError(t(e instanceof OntologyError&&['ontology_relation_target_invalid','ontology_source_unbound'].includes(e.code)?'ontology.link.targetError':e instanceof OntologyError&&e.code==='ontology_mapping_incompatible'?'ontology.data.mappingError':e instanceof OntologyError&&e.code==='ontology_source_version_changed'?'ontology.data.versionError':e instanceof OntologyError&&e.status===409?'ontology.conflict':'ontology.failed'));}finally{setBusy(false);}
  }
  return <form className="ontology-editor" onSubmit={save}>
   <h2>{t(baseVersion?'ontology.newRevision':'ontology.create')}</h2><p className="data-map-scope">{t('ontology.publishHelp')}</p>
@@ -43,7 +44,7 @@ export function OntologyEditor({modelKey,baseVersion,definition,onSaved,onCancel
     <FormField label={t('ontology.key')}><TextInput value={r.key} onChange={e=>update({key:e.target.value})} required/></FormField><FormField label={t('ontology.name')}><TextInput value={r.label} onChange={e=>update({label:e.target.value})} required/></FormField>
     <FormField label={t('ontology.fromType')}><SelectInput value={r.fromType} onChange={e=>update({fromType:e.target.value,fromProperty:draft.types.find(v=>v.key===e.target.value)?.keyProperty??''})}>{draft.types.map((v,n)=><option key={n} value={v.key}>{v.label}</option>)}</SelectInput></FormField>
     <FormField label={t('ontology.fromProperty')}><SelectInput value={r.fromProperty} onChange={e=>update({fromProperty:e.target.value})}>{draft.types.find(v=>v.key===r.fromType)?.properties.map((p,n)=><option key={n} value={p.key}>{p.key}</option>)}</SelectInput></FormField>
-    <FormField label={t('ontology.toType')}><SelectInput value={r.toType} onChange={e=>update({toType:e.target.value})}>{draft.types.map((v,n)=><option key={n} value={v.key}>{v.label}</option>)}</SelectInput></FormField>
+    <OntologyRelationTarget relation={r} types={draft.types} onChange={update}/>
     <FormField label={t('ontology.cardinality')}><SelectInput value={r.cardinality} onChange={e=>update({cardinality:e.target.value as 'one'|'many'})}><option value="one">{t('ontology.one')}</option><option value="many">{t('ontology.many')}</option></SelectInput></FormField>
     <Button onClick={()=>change({relations:draft.relations.filter((_,n)=>n!==i)})}>{t('ontology.remove')}</Button>
    </section>;})}

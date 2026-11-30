@@ -25,7 +25,7 @@ export function createOntologySourceClient(deps:Dependencies={}) {
     const user=await identity(context),now=Math.floor(Date.now()/1000),env=context.env;
     if(!env.APPS_ORG_ID)throw new HttpError(503,'ontology_source_unavailable');
     const token=await sign(env,{typ:'apps_access',iss:env.PORTAL_ISSUER??'frontier-workspace',sub:user.id,email:user.email,name:user.name,org_id:env.APPS_ORG_ID,org_slug:env.APPS_ORG_SLUG??env.APPS_ORG_ID,department_id:user.departmentId,department_path:user.departmentPath??[],scopes:['apps:apps:read'],iat:now,exp:now+60});
-    const payload=await json(new URL('/mcp-apps/'+encodeURIComponent(id),origin(env.APPS_WORKER_URL)),{headers:{authorization:`Bearer ${token}`}},fetchImpl);
+    const payload=await json(new URL('/mcp-apps/'+encodeURIComponent(id),origin(env.APPS_WORKER_URL)),{headers:{authorization:`Bearer ${token}`}},fetchImpl,context.request.signal);
     let manifest:WorkspaceAppMcpManifest;try{manifest=parseWorkspaceAppMcpManifest(payload.manifest,{appId:id});}catch{throw new HttpError(502,'ontology_source_invalid');}
     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(manifest)))),byte=>byte.toString(16).padStart(2,'0')).join('');
     const parsed=ontologySourceBindingSchema.safeParse({kind:'app-mcp',manifestSha256:payload.manifestSha256,toolDefinitionVersion:manifest.toolDefinitionVersion,deploymentId:payload.deploymentId});
@@ -36,7 +36,7 @@ export function createOntologySourceClient(deps:Dependencies={}) {
     const authority=deps.resourceAuthority?.(context)??{token:context.env.PORTAL_AUTH_SERVICE_TOKEN?.trim()||context.env.AUTH_SERVICE_TOKEN?.trim(),clientId:'workspace-ontology'};
     if(!authority.token)throw new HttpError(503,'ontology_source_unavailable');
     const {token,...actor}=authority;
-    const result=await json(new URL('/v1/resource-tokens/mint',origin(context.env.AUTH_WORKER_URL)),{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({resourceId:source.manifest.resourceId,audience:source.manifest.audience,...actor,scopes,toolName,principal:{sub:source.user.id}})},fetchImpl);
+    const result=await json(new URL('/v1/resource-tokens/mint',origin(context.env.AUTH_WORKER_URL)),{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({resourceId:source.manifest.resourceId,audience:source.manifest.audience,...actor,scopes,toolName,principal:{sub:source.user.id}})},fetchImpl,context.request.signal);
     if(typeof result.access_token!=='string'||!result.access_token||result.access_token.length>8192)throw new HttpError(502,'ontology_source_invalid');
     return result.access_token;
   }
@@ -45,7 +45,7 @@ export function createOntologySourceClient(deps:Dependencies={}) {
   }
   async function visible(context:PagesContext,source:Registered) {
     const token=await mint(context,source,[source.manifest.authorization.toolsEndpointScope]);
-    const response=await json(new URL(source.manifest.authorization.toolsEndpoint,source.manifest.baseUrl),{headers:headers(source.manifest,token)},fetchImpl);
+    const response=await json(new URL(source.manifest.authorization.toolsEndpoint,source.manifest.baseUrl),{headers:headers(source.manifest,token)},fetchImpl,context.request.signal);
     if(response.appId!==source.manifest.appId||!Array.isArray(response.tools))throw new HttpError(502,'ontology_source_invalid');
     const names=new Set(response.tools.flatMap(value=>value&&typeof value==='object'&&typeof value.name==='string'?[value.name]:[]));
     return (source.manifest.datasets??[]).filter(dataset=>names.has(dataset.listTool)&&names.has(dataset.getTool));
@@ -59,7 +59,7 @@ export function createOntologySourceClient(deps:Dependencies={}) {
     const token=await mint(context,source,tool.requiredScopes,tool.name),url=new URL(tool.path,source.manifest.baseUrl);
     if(single){if(!input.id||input.id.length>256)throw new HttpError(400,'ontology_record_id_invalid');url.searchParams.set('id',input.id);}
     else {const limit=input.limit??20;if(!Number.isInteger(limit)||limit<1||limit>50||input.after!==undefined&&(!/^[A-Za-z0-9_-]{1,1000}$/.test(input.after)))throw new HttpError(400,'ontology_record_cursor_invalid');url.searchParams.set('limit',String(limit));if(input.after)url.searchParams.set('after',input.after);}
-    const result=await json(url,{headers:{...headers(source.manifest,token),'if-match':`"${binding.manifestSha256}"`}},fetchImpl);
+    const result=await json(url,{headers:{...headers(source.manifest,token),'if-match':`"${binding.manifestSha256}"`}},fetchImpl,context.request.signal);
     if(result.schemaVersion!==(single?'workspace.dataset-record/v1':'workspace.dataset-page/v1')||result.dataset!==datasetKey||result.manifestSha256!==binding.manifestSha256)throw new HttpError(502,'ontology_source_invalid');
     const raw=single?[result.record]:result.records;
     if(!Array.isArray(raw)||raw.length>(single?1:input.limit??20)||!single&&!(result.nextCursor===null||typeof result.nextCursor==='string'&&/^[A-Za-z0-9_-]{1,1000}$/.test(result.nextCursor)))throw new HttpError(502,'ontology_source_invalid');
@@ -78,9 +78,9 @@ export function createOntologySourceClient(deps:Dependencies={}) {
 }
 export function sameBinding(left:OntologySourceBinding,right:OntologySourceBinding){return left.manifestSha256===right.manifestSha256&&left.deploymentId===right.deploymentId&&left.toolDefinitionVersion===right.toolDefinitionVersion&&left.kind===right.kind;}
 function origin(value:string|undefined){try{const url=new URL(value??'');if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/')throw Error();return url.origin;}catch{throw new HttpError(503,'ontology_source_unavailable');}}
-async function json(url:URL,options:RequestInit,fetchImpl:typeof fetch):Promise<Record<string,unknown>> {
+async function json(url:URL,options:RequestInit,fetchImpl:typeof fetch,signal:AbortSignal):Promise<Record<string,unknown>> {
   let response:Response;
-  try{response=await fetchImpl(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000),headers:{accept:'application/json',...options.headers}});}catch{throw new HttpError(502,'ontology_source_unavailable');}
+  try{signal.throwIfAborted();response=await fetchImpl(url,{...options,redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]),headers:{accept:'application/json',...options.headers}});}catch{throw new HttpError(502,'ontology_source_unavailable');}
   if(!response.ok){await response.body?.cancel();throw new HttpError([401,403,404].includes(response.status)?404:response.status===412?409:502,response.status===412?'ontology_source_version_changed':'ontology_source_unavailable');}
   const reader=response.body?.getReader();if(!reader)throw new HttpError(502,'ontology_source_invalid');
   const chunks:Uint8Array[]=[];let size=0;

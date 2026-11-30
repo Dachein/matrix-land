@@ -156,7 +156,7 @@ export async function callMcpTool(
   requestId?: string,
   executionContext?: Pick<ExecutionContext, "waitUntil">
 ) {
-  if (['ontology_list','ontology_get','ontology_validate','ontology_records','ontology_record'].includes(name)) return callOntologyTool(name,args,env,principal);
+  if (['ontology_list','ontology_get','ontology_validate','ontology_records','ontology_record','ontology_related_records'].includes(name)) return callOntologyTool(name,args,env,principal);
   if (['data_map_schema','data_map_list','data_map_get'].includes(name)) return callDataMapTool(name,args,env,principal);
   if (['improvement_list','improvement_get','improvement_submit','improvement_propose','improvement_merge','improvement_deliveries','improvement_deliver'].includes(name)) return callImprovementTool(name,args,env,principal,requestId);
   if (isRemovedPublicTool(name)) {

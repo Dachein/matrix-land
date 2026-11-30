@@ -37,7 +37,7 @@ async function fixture(t){
  const registration=await authWorker.fetch(new Request('https://auth.test/v1/admin/resources',{method:'POST',headers:{authorization:'Bearer admin-service','content-type':'application/json'},body:JSON.stringify({id:manifest.resourceId,name:'CRM source',audience:manifest.audience,status:'listed',accessMode:'public',accessTargets:[],allowedScopes:['app:discover','crm:read']})}),authEnv);assert.equal(registration.status,201,await registration.clone().text());
  core.database.exec("CREATE TABLE test_customers(customer_id TEXT PRIMARY KEY,display_name TEXT,owner TEXT,secret TEXT);INSERT INTO test_customers VALUES('a','Alice customer','auth-alice','private a'),('b','Bob customer','bob','private b'),('c','Next Alice customer','auth-alice','private c');");
  const source=new WorkspaceDatasetService({authorization:sdk,cursorSecret:'source-cursor-material-at-least-32-characters',readers:{customers:{list:async(_ctx,{after='',limit})=>{const rows=core.database.prepare('SELECT * FROM test_customers WHERE customer_id>? ORDER BY customer_id LIMIT ?').all(after,limit+1);return{records:rows.slice(0,limit),nextCursor:rows.length>limit?rows[limit-1].customer_id:null};},get:async(_ctx,id)=>core.database.prepare('SELECT * FROM test_customers WHERE customer_id=?').get(id),canRead:async(ctx,row)=>row.owner===ctx.principal.sub}}});
- const definition={schemaVersion:1,label:'CRM model',description:'Local signed-chain acceptance',sourceAppRef:'ml:v1:app:crm',sourceBinding:{kind:'app-mcp',manifestSha256:digest,deploymentId:'deploy-one',toolDefinitionVersion:'1'},types:[{key:'customer',label:'Customer',dataset:'customers',keyProperty:'id',properties:[{key:'id',label:'ID',sourceField:'customer_id',required:true,type:'string'},{key:'name',label:'Name',sourceField:'display_name',required:true,type:'string'}]}],relations:[],actions:[]};
+ const definition={schemaVersion:1,label:'CRM model',description:'Local signed-chain acceptance',sourceAppRef:'ml:v1:app:crm',sourceBinding:{kind:'app-mcp',manifestSha256:digest,deploymentId:'deploy-one',toolDefinitionVersion:'1'},types:[{key:'customer',label:'Customer',dataset:'customers',keyProperty:'id',properties:[{key:'id',label:'ID',sourceField:'customer_id',required:true,type:'string'},{key:'name',label:'Name',sourceField:'display_name',required:true,type:'string'}]}],relations:[{key:'self',label:'Same customer',fromType:'customer',fromProperty:'id',toType:'customer',cardinality:'one'}],actions:[]};
  core.database.exec("INSERT INTO ontology_models VALUES('crm_model','ml:v1:app:crm',1,'CRM model','now')");
  core.database.prepare('INSERT INTO ontology_versions(id,model_key,version,definition_json,digest,change_note,actor_user_id,request_key,created_at) VALUES(?,?,1,?,?,?,?,?,?)').run('model-version','crm_model',JSON.stringify(definition),'model-digest','Fixture','portal-alice','request-model','now');
  const previous=globalThis.fetch;globalThis.fetch=async(input,init)=>{
@@ -98,4 +98,13 @@ test('Runtime execution requires the published business-data capability and forw
  assert.equal((await executeConversationWorkspacePassRead(runtimeEnv,definition,principal,tool,args,'live')).record.id,'a');
  assert.equal(requests.at(-1).headers.get('x-workspace-runtime-auth-service-token'),'runtime-auth-service');assert.equal(requests.at(-1).headers.get('x-workspace-runtime-mate-id'),'mate-one');
  definition.release.manifest.resources.mcpCapacity.business_data={mode:'none'};const count=requests.length;await assert.rejects(()=>executeConversationWorkspacePassRead(runtimeEnv,definition,principal,tool,args,'live'),{status:403});assert.equal(requests.length,count);
+});
+
+test('MCP follows only a declared relationship with business-data scope and current source authorization',async t=>{
+ const f=await fixture(t),args={action:'related',key:'crm_model',version:1,relation:'self',id:'a'};
+ const result=await callPublicMcpTool('ontology_data_read',args,f.env,f.principal);
+ assert.equal(result.records[0].name,'Alice customer');assert.equal(result.target.modelKey,'crm_model');assert.equal(result.verification,'returned-target-records-only');
+ await assert.rejects(()=>callPublicMcpTool('ontology_data_read',args,f.env,{...f.principal,scopes:['workspace:ontology:read']}),{status:403});
+ await assert.rejects(()=>callPublicMcpTool('ontology_data_read',{...args,targetId:'b'},f.env,f.principal),{status:400});
+ f.denied.add('auth-alice');await assert.rejects(()=>callPublicMcpTool('ontology_data_read',args,f.env,f.principal),{status:404});
 });

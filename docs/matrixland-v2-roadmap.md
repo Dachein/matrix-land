@@ -343,3 +343,11 @@ Agent Builder 的“工作区能力 / Workspace capabilities”新增“业务�
 浏览器验收使用生产能力选择组件和本地合成状态，验证旧版本默认关闭、开启/关闭后的配置、中英文说明及下拉列表。发现并修复 Agent 编辑器头像模块将相对资源路径传给无基准 URL 的解析错误；新增组件加载回归验证头像与全部动作路径。截图保存在本机 `output/product/ontology-agent-capacity-acceptance.jpg`。本地预览不修改生产 Agent，也不代替真实 Agent/业务 App 的生产验收。本批测试与上线结果另记。
 
 2026-11-30 本地最终验证：完整质量流程 2,349 项测试通过、失败 0，类型检查与生产构建通过；11 个 Worker dry-run、Pages Functions 编译、设计系统、构建产物检查通过，中英文 key/占位符/重复键差异为 0。无需新增数据库迁移，Auth SDK 归档未修改。当前生产 Runtime/Models 仍未启用，真实业务 App 与 OAuth Agent 连接验收尚待完成。
+
+### B2 Agent 业务数据读取批次上线结果
+
+[PR #14](https://github.com/Dachein/matrix-land/pull/14) 已合并，GitHub 两项完整验证均通过；部署提交 `e3846149aac39fa6e225a7f1c9335947b8a348fe`，本地 2,349 项测试通过、失败 0。标准升级完成数据库备份与 Auth、Apps、Knowledge、MCP、Live、Portal 六个已启用服务发布，健康检查全部通过，无新增数据库迁移。
+
+线上 42 项核验全部通过：Auth/MCP 授权元数据声明独立的 `workspace:ontology:data:read`；匿名 MCP 业务记录调用返回 401；Portal 脚本与本次构建匹配；原反馈、地图、Ontology、交付、执行接口鉴权与数据库历史约束继续通过；Auth SDK 0.1.0/0.2.0 下载字节和摘要未变化，core/Apps 外键错误 0。独立官网及其他 Pages 项目的生产部署 ID 均未变化。
+
+Runtime/Models 的配置与 Worker 清单确认仍未启用，因此本次生产可用的是外部 MCP 接口、授权声明和门户能力设置；不能把本地 Runtime 贯穿测试称为生产 Agent 执行验收。没有扩大任何真实连接的授权，也没有启用用户 Agent 的业务数据能力。真实业务 App、真实 OAuth 连接和生产模型执行验收继续推进；跨 App 关系与动作、多 Agent 协作、自动验证发布及插件化管理仍待实现。发布日志、备份与原始核验结果仅保存在本机忽略目录。

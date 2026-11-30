@@ -74,6 +74,8 @@ test("mobile navigation remains scrollable and closes cleanly on Escape and resi
   await trigger.click();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(trigger).toBeHidden();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(rail).not.toHaveAttribute("inert", "");
   await page.setViewportSize({ width: 390, height: 300 });
   await expect(trigger).toHaveAttribute("aria-expanded", "false");

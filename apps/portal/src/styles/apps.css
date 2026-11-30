@@ -1,4 +1,5 @@
 .portal-apps-workspace {
+  container: portal-studio / inline-size;
   width: min(100%, 1160px);
 }
 
@@ -150,7 +151,8 @@
   position: fixed;
   z-index: var(--fw-z-dropdown);
   display: grid;
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--portal-line);
   border-radius: var(--portal-radius);
   background: var(--portal-paper);
@@ -183,6 +185,7 @@
 .portal-apps-create-menu button span {
   display: grid;
   gap: 3px;
+  overflow-wrap: anywhere;
 }
 
 .portal-apps-create-menu button small {
@@ -4006,11 +4009,7 @@ html[lang="zh-CN"] .portal-apps-kind-filter.segmentedControl > button:first-chil
   width: 100%;
 }
 
-@media (max-width: 1180px) {
-  .portal-apps-surface .appsDetailModal {
-    --apps-detail-picker-width: 340px;
-  }
-
+@container portal-studio (max-width: 660px) {
   .portal-apps-controls {
     align-items: stretch;
     flex-direction: column;
@@ -4026,6 +4025,12 @@ html[lang="zh-CN"] .portal-apps-kind-filter.segmentedControl > button:first-chil
 
   .portal-apps-filter-group {
     justify-content: flex-start;
+  }
+}
+
+@media (max-width: 1180px) {
+  .portal-apps-surface .appsDetailModal {
+    --apps-detail-picker-width: 340px;
   }
 
   .portal-apps-surface .appsTopControls {
@@ -4062,7 +4067,7 @@ html[lang="zh-CN"] .portal-apps-kind-filter.segmentedControl > button:first-chil
   }
 }
 
-@media (max-width: 760px) {
+@container portal-studio (max-width: 480px) {
   .portal-apps-heading {
     align-items: stretch;
     flex-direction: column;
@@ -4093,9 +4098,11 @@ html[lang="zh-CN"] .portal-apps-kind-filter.segmentedControl > button:first-chil
 
   .portal-apps-filter-group {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+}
 
+@media (max-width: 760px) {
   .portal-apps-surface .appsMetricGrid {
     grid-template-columns: 1fr;
   }

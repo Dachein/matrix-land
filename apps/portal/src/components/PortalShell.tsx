@@ -101,6 +101,7 @@ export function PortalShell({
   const visible = (page: string) => { const module = portalPageModule(page); return !module || modules.includes(module); };
   const adminMode = activeNav === "admin" || activeNav === "admin-users" || activeNav === "admin-knowledge" || activeNav === "admin-mcp-connections" || activeNav === "admin-hub-review" || activeNav === "admin-backups" || activeNav === "admin-login-policy" || activeNav === "admin-plugins";
   const [menuOpen, setMenuOpen] = useState(false);
+  const mobileMenuTrigger = useRef<HTMLButtonElement>(null);
   const [liveCollapsed, setLiveCollapsed] = useState(() => (
     activeNav !== "mate" || window.matchMedia(LIVE_RAIL_COLLAPSE_QUERY).matches
   ));
@@ -150,10 +151,24 @@ export function PortalShell({
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)");
-    const handleChange = (event: MediaQueryListEvent) => setMobilePanelMode(event.matches);
+    const handleChange = (event: MediaQueryListEvent) => {
+      setMobilePanelMode(event.matches);
+      setMenuOpen(false);
+    };
     media.addEventListener("change", handleChange);
     return () => media.removeEventListener("change", handleChange);
   }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setMenuOpen(false);
+      mobileMenuTrigger.current?.focus();
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [menuOpen]);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 1100px)");
@@ -245,9 +260,11 @@ export function PortalShell({
       <header className="portal-mobile-header">
         <button
           aria-label={menuOpen ? t("portal.mobile.closeMenu") : t("portal.mobile.openMenu")}
+          aria-controls="portal-primary-navigation"
           aria-expanded={menuOpen}
           className="portal-icon-button"
           onClick={() => setMenuOpen((current) => !current)}
+          ref={mobileMenuTrigger}
           type="button"
         >
           {menuOpen ? <X size={18} /> : <Menu size={18} />}
@@ -288,6 +305,7 @@ export function PortalShell({
           onClick={() => {
             if (menuOpen) {
               setMenuOpen(false);
+              mobileMenuTrigger.current?.focus();
             } else if (activeUtilityPanel?.dismissOnScrim) {
               activeUtilityPanel.onClose();
             } else {
@@ -298,7 +316,7 @@ export function PortalShell({
         />
       ) : <div aria-hidden="true" className="portal-mobile-scrim" />)}
 
-      <aside aria-label={t(adminMode ? "portal.admin.modeAria" : "portal.nav.aria")} className="portal-left-rail" id="portal-primary-navigation">
+      <aside aria-label={t(adminMode ? "portal.admin.modeAria" : "portal.nav.aria")} className="portal-left-rail" id="portal-primary-navigation" inert={mobilePanelMode && !menuOpen}>
         <div className="portal-rail-brand-block">
           <button aria-label={t(adminMode ? "portal.admin.modeTitle" : "portal.brand.name")} className="portal-brand" onClick={(event) => clickBrand(event, adminMode ? activeNav : "home")} type="button">
             <PortalBrandMark className="portal-rail-brand-mark" />

@@ -2,10 +2,11 @@ import { SearchField } from "../../../../src/portal/components/SearchField";
 import { PageHeading } from "../../../../src/portal/components/PageHeading";
 import { AppsOwnerTransferInbox } from '../../../../src/portal/studio/components/AppsOwnership';
 import { ArrowUpRight, BookOpen, Boxes, Cable, Plus, Search, ShieldCheck } from "lucide-react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../../../src/portal/components/Button";
 import { WorkspaceListbox } from "../../../../src/portal/components/WorkspaceListbox";
+import { useViewportPopover } from "../../../../src/portal/components/useViewportPopover";
 import { McpConnectionModal } from "../../../../src/portal/components/McpConnectionModal";
 import { SegmentedControl } from "../../../../src/portal/components/SegmentedControl";
 import { useI18n } from "../../../../src/portal/i18n";
@@ -208,29 +209,7 @@ function PortalAppsCreateMenu({
   const anchorRef = useRef<HTMLSpanElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const [position, setPosition] = useState({ left: 16, top: 16, width: 340 });
-
-  useLayoutEffect(() => {
-    if (!isOpen) return undefined;
-
-    const updatePosition = () => {
-      const rect = anchorRef.current?.getBoundingClientRect();
-      if (!rect) return;
-
-      const viewportPadding = 16;
-      const width = Math.min(340, window.innerWidth - viewportPadding * 2);
-      const left = Math.max(viewportPadding, Math.min(rect.right - width, window.innerWidth - width - viewportPadding));
-      setPosition({ left, top: rect.bottom + 8, width });
-    };
-
-    updatePosition();
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    return () => {
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-    };
-  }, [isOpen]);
+  const position = useViewportPopover(isOpen, anchorRef, menuRef, { align: "end", width: 340, gap: 8 });
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -240,7 +219,10 @@ function PortalAppsCreateMenu({
       if (!anchorRef.current?.contains(target) && !menuRef.current?.contains(target)) setIsOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsOpen(false);
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        anchorRef.current?.querySelector("button")?.focus({ preventScroll: true });
+      }
     };
 
     document.addEventListener("pointerdown", closeOnOutsideClick);

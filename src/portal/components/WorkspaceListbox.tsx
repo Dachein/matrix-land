@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useViewportPopover } from "./useViewportPopover";
 
 export type WorkspaceListboxOption<TValue extends string = string> = {
   description?: ReactNode;
@@ -57,7 +58,7 @@ export function WorkspaceListbox<TValue extends string>({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [popoverPosition, setPopoverPosition] = useState<WorkspaceListboxPopoverPosition>();
+  const popoverStyle = useViewportPopover(open, buttonRef, popoverRef, { align: popoverAlign, width: popoverMinWidth });
   const selectedOption = options.find((option) => option.value === value);
   const isSearchable = searchable === true || (searchable === "auto" && options.length >= searchThreshold);
   const normalizedQuery = query.trim().toLowerCase();
@@ -89,62 +90,11 @@ export function WorkspaceListbox<TValue extends string>({
       return;
     }
 
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    let focusFrame = 0;
-    let positionFrame = 0;
-    const trackPopoverPosition = () => {
-      updatePopoverPosition();
-      positionFrame = window.requestAnimationFrame(trackPopoverPosition);
-    };
-
-    updatePopoverPosition();
     if (isSearchable) {
-      focusFrame = window.requestAnimationFrame(() => searchInputRef.current?.focus());
+      const frame = window.requestAnimationFrame(() => searchInputRef.current?.focus());
+      return () => window.cancelAnimationFrame(frame);
     }
-    positionFrame = window.requestAnimationFrame(trackPopoverPosition);
-
-    window.addEventListener("resize", updatePopoverPosition);
-    window.addEventListener("scroll", updatePopoverPosition, true);
-
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      window.cancelAnimationFrame(positionFrame);
-      window.removeEventListener("resize", updatePopoverPosition);
-      window.removeEventListener("scroll", updatePopoverPosition, true);
-    };
   }, [isSearchable, open]);
-
-  function updatePopoverPosition() {
-    const rect = buttonRef.current?.getBoundingClientRect();
-    if (!rect) {
-      return;
-    }
-
-    const padding = 12;
-    const gap = 6;
-    const width = Math.min(Math.max(rect.width, popoverMinWidth), window.innerWidth - padding * 2);
-    const preferredLeft = popoverAlign === "end" ? rect.right - width : rect.left;
-    const left = Math.max(padding, Math.min(preferredLeft, window.innerWidth - width - padding));
-    const belowTop = rect.bottom + gap;
-    const availableBelow = window.innerHeight - belowTop - padding;
-    const availableAbove = rect.top - padding - gap;
-    const openAbove = availableBelow < 180 && availableAbove > availableBelow;
-    const maxHeight = Math.max(112, Math.min(360, openAbove ? availableAbove : availableBelow));
-    const measuredHeight = popoverRef.current?.offsetHeight;
-    const placementHeight = measuredHeight ? Math.min(measuredHeight, maxHeight) : maxHeight;
-    const top = openAbove ? Math.max(padding, rect.top - placementHeight - gap) : belowTop;
-
-    const nextPosition = { left, maxHeight, top, width };
-    setPopoverPosition((current) => positionsAreEqual(current, nextPosition) ? current : nextPosition);
-  }
-
-  function openListbox() {
-    updatePopoverPosition();
-    setOpen(true);
-  }
 
   function toggleListbox() {
     if (open) {
@@ -152,7 +102,7 @@ export function WorkspaceListbox<TValue extends string>({
       return;
     }
 
-    openListbox();
+    setOpen(true);
   }
 
   function selectOption(option: WorkspaceListboxOption<TValue>) {
@@ -175,7 +125,7 @@ export function WorkspaceListbox<TValue extends string>({
     const nextIndex = nextOptionIndex(selectedIndex, enabledOptions.length, direction);
 
     onChange(enabledOptions[nextIndex].value);
-    openListbox();
+    setOpen(true);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement | HTMLDivElement>) {
@@ -215,24 +165,6 @@ export function WorkspaceListbox<TValue extends string>({
     }
   }
 
-  const popoverStyle: CSSProperties = popoverPosition
-    ? {
-        left: popoverPosition.left,
-        maxHeight: popoverPosition.maxHeight,
-        position: "fixed",
-        top: popoverPosition.top,
-        width: popoverPosition.width,
-        zIndex: "var(--fw-z-dropdown)"
-      }
-    : {
-        left: 0,
-        position: "fixed",
-        top: 0,
-        visibility: "hidden",
-        width: 0,
-        zIndex: "var(--fw-z-dropdown)"
-      };
-
   const popover = open ? (
     <div
       aria-label={ariaLabel}
@@ -241,7 +173,7 @@ export function WorkspaceListbox<TValue extends string>({
       onKeyDown={handleKeyDown}
       ref={popoverRef}
       role="listbox"
-      style={popoverStyle}
+      style={{ ...popoverStyle, position: "fixed", zIndex: "var(--fw-z-dropdown)" }}
       tabIndex={-1}
     >
       {isSearchable && (
@@ -306,23 +238,6 @@ export function WorkspaceListbox<TValue extends string>({
       </button>
       {popover && typeof document !== "undefined" ? createPortal(popover, document.body) : popover}
     </div>
-  );
-}
-
-type WorkspaceListboxPopoverPosition = {
-  left: number;
-  maxHeight: number;
-  top: number;
-  width: number;
-};
-
-function positionsAreEqual(current: WorkspaceListboxPopoverPosition | undefined, next: WorkspaceListboxPopoverPosition) {
-  return Boolean(
-    current &&
-    Math.abs(current.left - next.left) < 0.5 &&
-    Math.abs(current.maxHeight - next.maxHeight) < 0.5 &&
-    Math.abs(current.top - next.top) < 0.5 &&
-    Math.abs(current.width - next.width) < 0.5
   );
 }
 

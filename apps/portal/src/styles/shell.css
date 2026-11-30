@@ -2009,6 +2009,7 @@
   grid-column: 3;
   width: var(--portal-live-width);
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   border-left: 1px solid var(--portal-line);
   background: var(--portal-shell);
@@ -2023,6 +2024,7 @@
   grid-column: 3;
   width: var(--portal-utility-width);
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--portal-paper-soft);
 }
@@ -2894,7 +2896,18 @@ button.portal-live-ping-bubble:hover .portal-live-ping-bubble-copy {
     right: auto;
     grid-column: 3;
     width: var(--portal-utility-width);
-    height: 100vh;
+  }
+}
+
+@media (1260px < width <= 1500px) {
+  .portal-shell.utility-panel-wide {
+    --portal-live-current: 0px;
+  }
+
+  .portal-shell.utility-panel-wide .portal-utility-panel-host {
+    position: fixed;
+    right: 0;
+    box-shadow: var(--portal-shadow-float);
   }
 }
 
@@ -3243,6 +3256,7 @@ button.portal-live-ping-bubble:hover .portal-live-ping-bubble-copy {
   .portal-left-rail {
     z-index: 54;
     width: min(304px, 86vw);
+    overscroll-behavior: contain;
     box-shadow: var(--portal-shadow-float);
     transform: translateX(-104%);
     transition: transform 180ms ease;
@@ -3265,6 +3279,7 @@ button.portal-live-ping-bubble:hover .portal-live-ping-bubble-copy {
     left: 0;
     width: 100%;
     height: min(68vh, 600px);
+    height: min(68dvh, 600px);
     border-top: 1px solid var(--portal-line-strong);
     border-left: 0;
     transform: translateY(0);

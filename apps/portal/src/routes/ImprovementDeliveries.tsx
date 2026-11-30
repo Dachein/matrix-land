@@ -3,14 +3,16 @@ import {Button} from '../../../../src/portal/components/Button';
 import {FeedbackNotice} from '../../../../src/portal/components/FeedbackNotice';
 import {FormField,SelectInput,TextArea,TextInput} from '../../../../src/portal/components/FormField';
 import {useDeliveryI18n} from '../../../../src/portal/i18n/useDeliveryI18n';
+import {useExecutionI18n} from '../../../../src/portal/i18n/useExecutionI18n';
 import {useWorkspaceModules} from '../../../../src/portal/brand/PlatformBrandProvider';
 import {deliveriesClient as api} from '../../../../src/portal/improvements/deliveries';
 import {ImprovementError} from '../../../../src/portal/improvements/api';
 import {deliveryReportSchema,type DeliveryDecision,type DeliveryReport,type DeliveryView} from '../../../../src/shared/improvementDelivery';
 
 const initialReport = (): DeliveryReport => ({summary:'',checks:[{criterion:'',outcome:'not_run',evidence:''}],artifacts:[]});
-export function ImprovementDeliveries({signalId,readOnly}:{signalId:string;readOnly:boolean}) {
+export function ImprovementDeliveries({signalId,readOnly,suggestedRun}:{signalId:string;readOnly:boolean;suggestedRun?:DeliveryReport['run']}) {
   const {t,locale} = useDeliveryI18n();
+  const {t:executionText}=useExecutionI18n();
   const runtimeEnabled=useWorkspaceModules().includes('mate');
   const [view,setView] = useState<DeliveryView>(), [revision,setRevision] = useState(0);
   const [query,setQuery] = useState<{before?:number;delivery?:string}>({});
@@ -74,6 +76,7 @@ export function ImprovementDeliveries({signalId,readOnly}:{signalId:string;readO
         </>}</div>
       </div>}
       {!editing&&canSubmit&&!readOnly&&!view.readOnly&&<Button disabled={disabled} onClick={()=>setEditing(true)}>{t('new')}</Button>}
+      {suggestedRun&&runtimeEnabled&&canSubmit&&!readOnly&&!view.readOnly&&<div><p>{executionText('suggestedHelp')}</p><p><code>{suggestedRun.runId}</code></p><Button disabled={disabled} onClick={()=>{setReport(current=>({...current,run:suggestedRun}));setEditing(true);}}>{executionText('useSuggested')}</Button></div>}
     </>}
     {editing&&<form className="improvement-form" onSubmit={(e:FormEvent)=>{e.preventDefault();void mutate();}}>
       <h4>{t('new')}</h4><p>{t('claims')}</p>

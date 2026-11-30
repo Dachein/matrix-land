@@ -190,7 +190,7 @@ export const zhCN = {
   "improve.submit": "保存反馈",
   "improve.cancel": "取消",
   "improve.task": "任务草稿",
-  "improve.draftHint": "此阶段仅保存提案，不会自动运行 Agent 或发布修改。",
+  "improve.draftHint": "保存提案不会自动执行。你可以在下方另行授权 Agent，交付后再对照标准验收。",
   "improve.objective": "改进目标",
   "improve.criteria": "验收标准",
   "improve.criteriaHint": "说明怎样判断问题已经解决，例如可重复执行的验证步骤。",

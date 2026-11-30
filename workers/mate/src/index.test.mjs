@@ -11,6 +11,16 @@ import { createConversationTools } from "./conversationAgent.ts";
 import { MateTaskRunner } from "./taskRunner.ts";
 import { cancelQueuedTask, concludeTask, startTask } from "./storage.ts";
 import { callPublicMcpTool } from "../../mcp/src/tools.ts";
+import { defaultTaskExecutionLimits } from "../../../src/shared/taskExecution.ts";
+import { TaskExecutionBudget } from "./taskExecutionBudget.ts";
+import {TestD1} from "../../../tests/integrations/fixtures.mjs";
+import {createImprovementsApi} from "../../../functions/api/improvements/service.ts";
+import {createImprovementExecutionsApi} from "../../../functions/api/improvements/executions.ts";
+import {createImprovementDeliveriesApi} from "../../../functions/api/improvements/deliveries.ts";
+import {createMatePreviewSessionApi} from "../../../functions/api/mateRuntime/service.ts";
+import {signJwt} from "../../../functions/api/jwt.ts";
+import {HttpError as PortalHttpError} from "../../../functions/api/http.ts";
+
 
 function taskRunnerNamespace(bindings) {
   const runners = new Map();
@@ -1282,6 +1292,107 @@ describe("shared Mate Runtime", () => {
     assert.deepEqual((await runs.json()).runs, []);
   });
 
+  it("enforces model request and output limits before another provider call", async () => {
+    const bindings = env();
+    const created = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "mate_call", instruction: "Read policy", executionLimits: { ...defaultTaskExecutionLimits, maxModelRequests: 1, maxOutputTokens: 256 } }
+    }), bindings);
+    assert.equal(created.status,202);
+    const task = (await created.json()).task;
+    const run = await handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks/${task.id}/run`, {method:"POST"}),bindings);
+    assert.equal(run.status,409);
+    assert.equal((await run.json()).error,"task_model_request_limit");
+    assert.equal(bindings.modelCalls.length,1);
+    assert.equal((await bindings.modelCalls[0].json()).max_tokens,256);
+    const stored=(await (await handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks/${task.id}`),bindings)).json()).task;
+    assert.equal(stored.status,"failed");
+    assert.equal(stored.conclusion.failures[0].code,"task_model_request_limit");
+    assert.deepEqual(stored.execution.usage,{modelRequests:1,toolCalls:1});
+  });
+
+  it("blocks tool execution at zero allowance and prevents explicit operation bypass", async () => {
+    const bindings = env();
+    const created = await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks", {
+      method: "POST", body: { channel: "mate_call", instruction: "Read policy", executionLimits: { ...defaultTaskExecutionLimits, maxToolCalls: 0 } }
+    }), bindings);
+    const task=(await created.json()).task,path=`/v1/mates/knowledge-mate/tasks/${task.id}`;
+    const bypass=await handleMateRuntimeRequest(request(path+"/run",{method:"POST",body:{operation:{appId:"portfolio-tracker",toolName:"portfolio_client_read",arguments:{clientId:"client-1"}}}}),bindings);
+    assert.equal(bypass.status,400);
+    assert.equal((await bypass.json()).error,"task_limited_operation_forbidden");
+    assert.equal(bindings.modelCalls.length,0);
+    const run=await handleMateRuntimeRequest(request(path+"/run",{method:"POST"}),bindings);
+    assert.equal(run.status,409);
+    assert.equal((await run.json()).error,"task_tool_call_limit");
+    assert.equal(bindings.knowledgeCalls.filter(req=>new URL(req.url).pathname.endsWith("/query")).length,0);
+    const stored=(await (await handleMateRuntimeRequest(request(path),bindings)).json()).task;
+    assert.deepEqual(stored.execution.usage,{modelRequests:1,toolCalls:0});
+    assert.equal(stored.status,"failed");
+  });
+
+  it("preserves pending write approval evidence when a later model allowance is exhausted", async () => {
+    const bindings=env();
+    bindings.LITELLM_SERVICE={fetch:async()=>taskModelStream({tool:"app_portfolio-tracker_portfolio_client_update",args:{clientId:"client-1",note:"Review proposed update"}})};
+    const task=(await (await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks",{method:"POST",body:{channel:"mate_call",instruction:"Propose a client update",executionLimits:{...defaultTaskExecutionLimits,maxModelRequests:1}}}),bindings)).json()).task;
+    const path=`/v1/mates/knowledge-mate/tasks/${task.id}`;
+    const run=await handleMateRuntimeRequest(request(path+"/run",{method:"POST"}),bindings);assert.equal(run.status,409);
+    const current=(await (await handleMateRuntimeRequest(request(path),bindings)).json()).task;
+    assert.equal(current.status,"failed");assert.equal(current.conclusion.pendingApprovals.length,1);assert.ok(current.conclusion.pendingApprovals[0].approvalId);
+    assert.equal(bindings.appCalls.filter(call=>call.method==="POST").length,0);
+  });
+
+  it("concludes a limited task on timeout even if its model adapter ignores abort", async t => {
+    const bindings=env();let finishModel;
+    bindings.LITELLM_SERVICE={fetch:request=>{bindings.modelCalls.push(request);return new Promise(resolve=>{finishModel=resolve;});}};
+    const originalTimeout=AbortSignal.timeout;
+    t.mock.method(AbortSignal,"timeout",duration=>originalTimeout(duration===10000?30:duration));
+    const keepAlive=setTimeout(()=>{},2000);t.after(()=>clearTimeout(keepAlive));
+    const task=(await (await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks",{method:"POST",body:{channel:"mate_call",instruction:"Read policy",executionLimits:{...defaultTaskExecutionLimits,timeoutSeconds:10}}}),bindings)).json()).task;
+    const result=await handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks/${task.id}/run`,{method:"POST"}),bindings);
+    assert.equal(result.status,504);assert.equal((await result.json()).error,"mate_task_timeout");
+    const stored=await bindings.RUNTIME_DB.prepare("SELECT status,conclusion_json FROM mate_tasks WHERE id=?").bind(task.id).first();
+    assert.equal(stored.status,"failed");assert.match(stored.conclusion_json,/mate_task_timeout/);
+    assert.equal(bindings.modelCalls.length,1);
+    finishModel(taskModelStream({text:"Late success must not replace timeout"}));
+    await new Promise(resolve=>setTimeout(resolve,10));
+    assert.deepEqual(await bindings.RUNTIME_DB.prepare("SELECT status,conclusion_json FROM mate_tasks WHERE id=?").bind(task.id).first(),stored);
+  });
+
+  it("retains successful execution usage and refuses expired queue work without a Run", async () => {
+    const bindings=env();
+    const create=async instruction=>(await (await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks",{
+      method:"POST",body:{channel:"mate_call",instruction,executionLimits:defaultTaskExecutionLimits}
+    }),bindings)).json()).task;
+    const first=await create("Read policy");
+    const result=await handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks/${first.id}/run`,{method:"POST"}),bindings);
+    assert.equal(result.status,200);
+    const completed=(await result.json()).task;
+    assert.equal(completed.status,"completed");
+    assert.deepEqual(completed.execution.usage,{modelRequests:3,toolCalls:2});
+    const second=await create("Expired request");
+    await bindings.RUNTIME_DB.prepare("UPDATE mate_tasks SET created_at=? WHERE id=?").bind(new Date(Date.now()-400000).toISOString(),second.id).run();
+    const expired=await handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks/${second.id}/run`,{method:"POST"}),bindings);
+    assert.equal(expired.status,409);
+    assert.equal((await expired.json()).error,"task_queue_timeout");
+    const stored=(await (await handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks/${second.id}`),bindings)).json()).task;
+    assert.equal(stored.status,"failed");assert.equal(stored.attemptCount,0);
+    assert.deepEqual(stored.execution.usage,{modelRequests:0,toolCalls:0});
+    assert.equal(bindings.modelCalls.length,3);
+  });
+
+  it("persists atomic tool allowances across concurrent calls and fresh budget instances", async () => {
+    const bindings=env();
+    const task=(await (await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks",{
+      method:"POST",body:{channel:"mate_call",instruction:"Read policy",executionLimits:{...defaultTaskExecutionLimits,maxToolCalls:2}}
+    }),bindings)).json()).task;
+    const {run}=await startTask(bindings.RUNTIME_DB,task.mateId,{userId:"user-a"},"live",task.id,task.releaseId);
+    const scope={mateId:task.mateId,userId:"user-a",mode:"live",taskId:task.id};
+    const budget=()=>new TaskExecutionBudget(bindings.RUNTIME_DB,scope,run.id,{...defaultTaskExecutionLimits,maxToolCalls:2});
+    const results=await Promise.allSettled(Array.from({length:6},()=>budget().admit("tool")));
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,2);
+    assert.deepEqual((await budget().report()).usage,{modelRequests:0,toolCalls:2});
+    await assert.rejects(budget().admit("tool"),{code:"task_tool_call_limit"});
+  });
+
   it("recovers a lost MCP response through signed Runtime admission and never reruns the completed task", async () => {
     const bindings = env();
     bindings.DEV_AUTH_BYPASS = undefined;
@@ -1331,6 +1442,91 @@ describe("shared Mate Runtime", () => {
     await namespace.fire();
     assert.equal(bindings.modelCalls.length, modelCalls);
     assert.equal((await callPublicMcpTool("mate_call", { ...args, idempotencyKey: "mcp-policy-request-2" }, mcpEnv, principal)).task.status, "cancelled");
+  });
+
+  it("links an authorized Portal proposal through signed Runtime execution to a separately reviewed delivery", async t => {
+    const bindings=env(),namespace=taskRunnerNamespace(bindings);bindings.MATE_TASK_RUNNER=namespace;
+    delete bindings.DEV_AUTH_BYPASS;
+    bindings.MATE_PREVIEW_JWT_SECRET="portal-execution-test-secret-at-least-32-characters";
+    const core=new TestD1("schemas/core/0004_improvements.sql");t.after(()=>core.database.close());
+    core.database.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY);INSERT INTO users VALUES('user-a'),('user-b');");
+    for(const name of ["0005_improvement_sources.sql","0006_improvement_intake_merges.sql","0008_improvement_deliveries.sql","0009_improvement_executions.sql"])core.database.exec(readFileSync("schemas/core/"+name,"utf8"));
+    const resolveCurrentUser=async context=>({id:context.user??"user-a",name:"Test user",email:"user@example.test",team:"org-1"});
+    let loseCreate=true;const signed=[];
+    const portal=createMatePreviewSessionApi({resolveCurrentUser,httpError:(status,code)=>new PortalHttpError(status,code),
+      readBody:request=>request.json(),opaquePrincipalKey:async value=>value,signAppsToken:async()=>{throw Error("not used");},
+      signRuntimeToken:async(_env,payload)=>{signed.push(payload);return signJwt(payload,bindings.MATE_PREVIEW_JWT_SECRET);},
+      fetch:async(url,init)=>{const req=new Request(url,init),response=await handleMateRuntimeRequest(req,bindings);
+        if(loseCreate&&req.method==="POST"&&new URL(req.url).pathname.endsWith("/tasks")){loseCreate=false;assert.equal(response.status,202);throw Error("response lost after admission");}
+        return response;}
+    });
+    const context=(input,user="user-a",key=crypto.randomUUID())=>({user,env:{DB:core,APPS_ORG_ID:"org-1",MATE_PREVIEW_HOST_ENABLED:"true",MATE_RUNTIME_URL:"https://runtime.test",WORKSPACE_MODULES_JSON:'["mate"]'},request:new Request("https://portal.test/api/improvements",{method:input?"POST":"GET",headers:{origin:"https://portal.test","content-type":"application/json","idempotency-key":key},...(input?{body:JSON.stringify(input)}:{})})});
+    const base=createImprovementsApi({resolveCurrentUser}),api=createImprovementExecutionsApi({resolveCurrentUser,runtime:(...args)=>portal.improvementTask(...args)});
+    const signal=(await base.create(context({title:"Read policy",description:"Find evidence for the policy."}))).signal;
+    await base.propose(context({objective:"Read policy and cite evidence",acceptanceCriteria:"Verify source citations and list remaining checks."}),signal.id);
+    const input={baseAttempt:0,mateId:"knowledge-mate",releaseId:"knowledge-mate-r1",limits:defaultTaskExecutionLimits,locale:"en",confirmed:true};
+    await assert.rejects(api.submit(context(input),signal.id),{status:502});
+    let view=await api.read(context(),signal.id);assert.equal(view.latestAttempt,1);assert.equal(view.task,null);
+    await assert.rejects(api.resume(context({},"user-b"),signal.id,view.selected.id),{status:404});
+    const resumed=await api.resume(context({}),signal.id,view.selected.id);assert.equal(resumed.task.status,"queued");
+    assert.equal((await bindings.RUNTIME_DB.prepare("SELECT count(*) n FROM mate_tasks").first()).n,1);
+    await namespace.fire();
+    view=await api.read(context(),signal.id);assert.equal(view.task.status,"completed");assert.equal(view.selected.settled,true);
+    assert.deepEqual(view.task.execution.usage,{modelRequests:3,toolCalls:2});
+    assert.ok(signed.every(payload=>payload.sub==="user-a"&&payload.token_use==="mate_web_session"&&payload.mate_id==="knowledge-mate"&&payload.exp-payload.iat===60));
+    assert.ok(signed.every(payload=>JSON.stringify(payload.scopes)==='["mate:invoke"]'));
+    assert.equal(core.database.prepare("SELECT count(*) n FROM improvement_delivery_events").get().n,0,"completion does not submit or accept a delivery");
+    const deliveries=createImprovementDeliveriesApi({resolveCurrentUser,readRun:(...args)=>portal.readFeedbackRun(...args)});
+    await deliveries.submit(context({baseRevision:0,report:{summary:"Agent supplied policy evidence; checks still required.",checks:[{criterion:"Verify citations",outcome:"not_run",evidence:"Human verification pending"}],artifacts:[],run:{mateId:view.task.mateId,taskId:view.task.id,runId:view.task.activeRunId}}}),signal.id);
+    const delivery=await deliveries.read(context(),signal.id);assert.equal(delivery.state,"submitted");assert.equal(delivery.delivery.run.status,"completed");
+    await assert.rejects(deliveries.review(context({baseRevision:1,deliveryId:delivery.currentDeliveryId,decision:"accepted",reason:"The task finished",confirmed:true}),signal.id),{status:409,message:"delivery_checks_incomplete"});
+    assert.equal(core.database.prepare("PRAGMA foreign_key_check").all().length,0);
+  });
+
+  it("seals cancellation before admission across restarts and keeps user and mode keys isolated", async () => {
+    const bindings=env(),namespace=taskRunnerNamespace(bindings);bindings.MATE_TASK_RUNNER=namespace;
+    const body={channel:"mate_call",instruction:"Read policy",executionLimits:defaultTaskExecutionLimits};
+    const send=(cancel=false,options={})=>handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks${cancel?"/admission-cancel":""}`,{
+      method:"POST",body,idempotencyKey:"cancel-before-admission",...options
+    }),bindings);
+    let response=await send(true);assert.equal(response.status,200);assert.deepEqual(await response.json(),{task:null,cancelled:true});
+    const stored=[...namespace.runners.values()][0];stored.runner=new MateTaskRunner(stored.ctx,bindings);
+    response=await send();assert.equal(response.status,410);assert.equal((await response.json()).error,"task_admission_cancelled");
+    assert.equal((await send(true)).status,200);
+    assert.equal((await send(true,{body:{...body,instruction:"Changed"}})).status,409);
+    assert.equal((await bindings.RUNTIME_DB.prepare("SELECT count(*) n FROM mate_tasks").first()).n,0);
+    assert.equal((await send(false,{userId:"user-b"})).status,202);
+    await send(true,{userId:"owner-1"});
+    const owner=await handleMateRuntimeRequest(request("/v1/owner-test/mates/knowledge-mate/tasks?release=knowledge-mate-r1",{method:"POST",body,idempotencyKey:"cancel-before-admission",userId:"owner-1"}),bindings);
+    // The owner-test mode uses a distinct admission identity.
+    assert.equal(owner.status,202);assert.equal((await owner.json()).task.mode,"preview");
+    assert.equal(bindings.modelCalls.length,0);
+  });
+
+  it("cancels a lost admission response but refuses to cancel an already running task", async () => {
+    const bindings=env(),namespace=taskRunnerNamespace(bindings);bindings.MATE_TASK_RUNNER=namespace;
+    const body={channel:"mate_call",instruction:"Read policy",executionLimits:defaultTaskExecutionLimits};
+    const send=(key,cancel=false)=>handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks${cancel?"/admission-cancel":""}`,{method:"POST",body,idempotencyKey:key}),bindings);
+    const task=(await (await send("cancel-response-lost")).json()).task;
+    assert.equal((await handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks/${task.id}/run`,{method:"POST",body:{background:true}}),bindings)).status,202);
+    const cancelled=await send("cancel-response-lost",true);assert.equal(cancelled.status,200);assert.equal((await cancelled.json()).task.status,"cancelled");
+    await namespace.fire();assert.equal(bindings.modelCalls.length,0);
+    assert.equal((await (await send("cancel-response-lost")).json()).task.id,task.id);
+    const running=(await (await send("cancel-running-task")).json()).task;
+    await startTask(bindings.RUNTIME_DB,running.mateId,{userId:"user-a"},"live",running.id,running.releaseId);
+    const refused=await send("cancel-running-task",true);assert.equal(refused.status,409);assert.equal((await refused.json()).error,"task_not_queued");
+    assert.equal((await (await send("cancel-running-task")).json()).task.status,"running");
+  });
+
+  it("expires a queued background task before consulting an unavailable control plane", async () => {
+    const bindings=env(),namespace=taskRunnerNamespace(bindings);bindings.MATE_TASK_RUNNER=namespace;
+    const task=(await (await handleMateRuntimeRequest(request("/v1/mates/knowledge-mate/tasks",{method:"POST",body:{channel:"mate_call",instruction:"Read policy",executionLimits:defaultTaskExecutionLimits}}),bindings)).json()).task;
+    await handleMateRuntimeRequest(request(`/v1/mates/knowledge-mate/tasks/${task.id}/run`,{method:"POST",body:{background:true}}),bindings);
+    await bindings.RUNTIME_DB.prepare("UPDATE mate_tasks SET created_at=? WHERE id=?").bind(new Date(Date.now()-400000).toISOString(),task.id).run();
+    bindings.APPS_CONTROL_PLANE={fetch:async()=>{assert.fail("expired work must not load a Release");}};
+    await namespace.fire();
+    const stored=await bindings.RUNTIME_DB.prepare("SELECT status,conclusion_json,attempt_count FROM mate_tasks WHERE id=?").bind(task.id).first();
+    assert.equal(stored.status,"failed");assert.equal(stored.attempt_count,0);assert.match(stored.conclusion_json,/task_queue_timeout/);assert.equal(bindings.modelCalls.length,0);
   });
 
   it("admits simultaneous keyed requests as one task, session and work thread", async () => {

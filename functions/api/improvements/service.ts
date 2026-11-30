@@ -130,7 +130,7 @@ export function createImprovementsApi(deps: { resolveCurrentUser(context: PagesC
       if (!/^[a-f0-9-]{36}$/.test(targetId) || id === targetId) throw new HttpError(400, 'invalid_improvement_merge');
       await ownedSignal(db,id,user.id); await ownedSignal(db,targetId,user.id);
       const attempt = crypto.randomUUID(), now = new Date().toISOString();
-      await db.batch([
+      try { await db.batch([
         db.prepare(`INSERT INTO improvement_merges(id,source_signal_id,target_signal_id,original_target_id,author_user_id,reason,created_at,actor_kind,actor_context_json)
           SELECT ?,?,?,?,?,?,?,?,? WHERE
           NOT EXISTS(SELECT 1 FROM improvement_merges WHERE source_signal_id IN (?,?))
@@ -138,7 +138,10 @@ export function createImprovementsApi(deps: { resolveCurrentUser(context: PagesC
           ON CONFLICT(source_signal_id) DO NOTHING`).bind(attempt,id,targetId,targetId,user.id,reason,now,deps.intake?.kind ?? 'portal',JSON.stringify(deps.intake?.context ?? {}),id,targetId,id,targetId),
         db.prepare(`UPDATE improvement_merges SET target_signal_id=? WHERE target_signal_id=? AND author_user_id=?
           AND EXISTS(SELECT 1 FROM improvement_merges WHERE id=?)`).bind(targetId,id,user.id,attempt)
-      ]);
+      ]); } catch(error) {
+        if(String(error).includes("improvement_execution_active"))throw new HttpError(409,"improvement_execution_active");
+        throw error;
+      }
       const merge = await db.prepare('SELECT id, target_signal_id AS targetId, original_target_id AS originalTargetId, reason FROM improvement_merges WHERE source_signal_id=? AND author_user_id=?').bind(id,user.id).first<{id:string;targetId:string;originalTargetId:string;reason:string}>();
       if (!merge || merge.originalTargetId !== targetId || merge.reason !== reason) throw new HttpError(409, 'improvement_merge_conflict');
       return { merge, replayed: merge.id !== attempt };

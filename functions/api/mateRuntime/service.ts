@@ -1,4 +1,5 @@
 import {readRunSummary} from './runReader.ts';
+import { executionRuntimeRequest } from './executionClient.ts';
 import { missingConfiguration } from "../../../src/shared/requiredConfiguration.ts";
 import type { PortalCatalog } from "../../../src/shared/types.ts";
 
@@ -82,6 +83,27 @@ export function createMatePreviewSessionApi<
   const randomUUID = deps.randomUUID ?? (() => crypto.randomUUID());
 
   return {
+    async improvementTask(context: MatePreviewSessionContext<TEnv>, reference: {mateId:string;taskId?:string},
+      action: 'inspect'|'create'|'read'|'run'|'cancel', input?:{body?:Record<string,unknown>;key?:string}) {
+      assertPreviewHostEnabled(context.env,deps);
+      if (action !== 'read' && action !== 'inspect') assertSameOrigin(context.request,deps);
+      const currentUser=await deps.resolveCurrentUser(context);
+      const mateId=coordinate(reference.mateId,'mate_id_invalid',deps);
+      const taskId=reference.taskId===undefined?undefined:coordinate(reference.taskId,'task_id_invalid',deps);
+      if ((action==='read'||action==='run')&&!taskId) throw deps.httpError(400,'task_id_invalid');
+      const {orgId,orgSlug}=organization(context.env,currentUser),issuedAt=epochSeconds(now,deps);
+      const token=await deps.signRuntimeToken(context.env,{
+        typ:'mate_runtime_access',token_use:'mate_web_session',aud:'workspace-mate-runtime',
+        iss:context.env.PORTAL_ISSUER??'frontier-workspace',sub:currentUser.id,org_id:orgId,org_slug:orgSlug,
+        email:currentUser.email,name:currentUser.name,caller_kind:'user',department_id:currentUser.departmentId,
+        department_path:currentUser.departmentPath??[],scopes:['mate:invoke'],runtime_mode:'live',mate_id:mateId,
+        iat:issuedAt,exp:issuedAt+60,jti:randomUUID()
+      });
+      const base=`/v1/mates/${mateId}`,path=action==='inspect'?`${base}/runtime`:action==='create'?`${base}/tasks`:
+        action==='cancel'?`${base}/tasks/admission-cancel`:`${base}/tasks/${taskId}${action==='run'?'/run':''}`;
+      return executionRuntimeRequest(runtimeOrigin(context.env,deps),token,path,
+        action==='inspect'||action==='read'?{}:{method:'POST',body:action==='run'?{background:true}:input?.body,key:input?.key},fetchImpl);
+    },
     async readFeedbackRun(context: MatePreviewSessionContext<TEnv>, reference: { mateId: string; taskId: string; runId: string }) {
       assertPreviewHostEnabled(context.env, deps);
       const currentUser = await deps.resolveCurrentUser(context);

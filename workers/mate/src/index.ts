@@ -30,7 +30,7 @@ import { sendMateProactiveEmail } from "./emailDelivery.ts";
 import { readWorkThread, listWorkThreads } from "./workThreads.ts";
 import { readWorkThreadPage } from "./workThreadPage.ts";
 import { enqueueBackgroundTask } from "./taskRunner.ts";
-import { admitTask } from "./taskAdmission.ts";
+import { admitTask, cancelTaskAdmission } from "./taskAdmission.ts";
 import { mateWebShell, type MateWebSurface } from "./web.ts";
 import { isSupportedAttachment, readAgentAttachment } from "./agentTools/documents.ts";
 import { HttpError as MateToolHttpError } from "./agentTools/http.ts";
@@ -221,6 +221,7 @@ async function route(request: Request, env: RuntimeEnv) {
       },
       release: { id: definition.release.id, version: definition.release.version, manifestSha256: definition.release.manifestSha256 },
       scope: { isolation: "mateId × userId", mode },
+      taskExecution: { schemaVersion: 'workspace.task-execution/v1', admissionReady: Boolean(env.MATE_TASK_RUNNER) },
       capabilities: await resolveRuntimeCapabilityProfile(env, definition, principal),
       surface: runtimeSurfaceProfile(definition, mode)
     });
@@ -258,6 +259,9 @@ async function route(request: Request, env: RuntimeEnv) {
     return json({...await readWorkThreadPage(env.RUNTIME_DB,scope,resourceId,url.searchParams.get("cursor")),executionProfile:{releaseId:definition.release.id,skills:(definition.skills || []).map(skill=>({name:skill.name,version:skill.version}))}});
   }
   if (resource === "tasks") {
+    if (request.method === 'POST' && resourceId === 'admission-cancel' && !action) {
+      return json(await cancelTaskAdmission(env,definition,principal,mode,await readJson(request),request.headers.get('Idempotency-Key')));
+    }
     if (request.method === "GET" && !resourceId) {
       return json({ tasks: await listTasks(env.RUNTIME_DB, mateId, principal, mode, url.searchParams.get("conversationId") || undefined) });
     }

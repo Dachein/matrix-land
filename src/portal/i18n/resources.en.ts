@@ -192,7 +192,7 @@ export const en: TranslationResource = {
   "improve.submit": "Save feedback",
   "improve.cancel": "Cancel",
   "improve.task": "Task draft",
-  "improve.draftHint": "This stage saves a proposal. It does not run an Agent or publish changes.",
+  "improve.draftHint": "Saving a proposal does not start execution. Authorize an Agent separately below, then review its delivery against these criteria.",
   "improve.objective": "Objective",
   "improve.criteria": "Acceptance criteria",
   "improve.criteriaHint": "Describe how to verify the problem is solved, such as repeatable checks.",

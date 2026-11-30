@@ -10,6 +10,7 @@ export function ModalShell({
   ariaLabel,
   children,
   className,
+  dismissOnOverlay = true,
   header,
   headerActions,
   headerClassName = "appsModalHeader",
@@ -21,6 +22,7 @@ export function ModalShell({
   ariaLabel: string;
   children: ReactNode;
   className?: string;
+  dismissOnOverlay?: boolean;
   header?: ReactNode;
   headerActions?: ReactNode;
   headerClassName?: string;
@@ -111,7 +113,7 @@ export function ModalShell({
   }, []);
 
   return (
-    <div data-ui="modal-overlay" className={overlayClassName} onMouseDown={onClose} role="presentation">
+    <div data-ui="modal-overlay" className={overlayClassName} onMouseDown={dismissOnOverlay ? onClose : undefined} role="presentation">
       <section
         ref={dialogRef}
         tabIndex={-1}

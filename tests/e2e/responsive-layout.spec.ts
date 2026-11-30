@@ -174,6 +174,11 @@ for (const [locale, width] of [["en", 320], ["zh-CN", 900]] as const) {
     await recipient.focus();
     await expectInsideViewport(recipient);
     await expectNoHorizontalOverflow(transfer);
+    const focusStyle = await recipient.evaluate(element => {
+      const style = getComputedStyle(element);
+      return { outline: style.outlineStyle, border: style.borderBottomColor !== style.borderTopColor };
+    });
+    expect(focusStyle).toEqual({ outline: "none", border: true });
     await transfer.getByRole("button", { name: english ? "Cancel" : "取消", exact: true }).click();
 
     const tabs = page.getByRole("tablist");
@@ -186,6 +191,8 @@ for (const [locale, width] of [["en", 320], ["zh-CN", 900]] as const) {
     const dialog = page.getByRole("dialog");
     await expectInsideViewport(dialog);
     await expectNoHorizontalOverflow(dialog);
+    await page.mouse.click(4, 4);
+    await expect(dialog).toBeVisible();
     const create = dialog.getByRole("button", { name: english ? "Create node" : "创建节点", exact: true });
     await create.scrollIntoViewIfNeeded();
     await expectInsideViewport(create);
@@ -216,6 +223,11 @@ test("keyboard opens knowledge actions next to the trigger in a short mobile vie
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await expectInsideViewport(menu);
+  await page.evaluate(() => window.scrollBy(0, -70));
+  await expect(menu).toHaveCount(0);
 });
 
 for (const [locale, width] of [["en", 320], ["zh-CN", 1261]] as const) {

@@ -91,6 +91,7 @@ function NodeForm({ error, onClose, onSubmit, t }: {
   return (
     <ModalShell
       ariaLabel={t("backup.nodeForm.title")}
+      dismissOnOverlay={false}
       header={<div><h2>{t("backup.nodeForm.title")}</h2><p>{t("backup.nodeForm.help")}</p></div>}
       headerActions={<Button aria-label={t("common.close")} onClick={onClose} variant="icon"><X size={18} /></Button>}
       headerClassName="backupNodeDialogHeader"

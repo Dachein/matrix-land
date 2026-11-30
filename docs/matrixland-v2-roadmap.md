@@ -592,3 +592,7 @@ Auth 自己持有策略与审计，新迁移为 `schemas/auth/0003_entra_plugin_
 2026-11-30 接线阶段本地完整质量流程通过：2,531 项测试、失败 0，类型检查与生产构建通过。新增验证包括最新用例验收约束、检查与写入之间发布新用例的并发保护、真实 Portal/MCP 路由及合成 Auth 会话、服务身份不能冒充用户、跨来源请求拒绝、投递响应丢失恢复、重定向/伪造回执拒绝和超时边界。标准 11 个 Worker dry-run、Pages Functions 编译，以及显式启用 Worker Loader 的额外 MCP dry-run 均通过。尚未进行真实托管执行或页面验收。
 
 Portal 中英文界面已接入用例编辑、候选提交、独立执行、证据引用与交付验收。用生产页面代码、本地 SQLite 和 Miniflare 中的固定候选验收：错误候选返回不匹配结果，修正候选通过，发布第 2 版用例后第 1 版证据只能查看，重新验证后可人工接受交付，刷新仍显示第 4 次记录的验收决定与第 2 版证据。服务暂时不可用时保留未提交草稿，恢复后可以继续。执行关闭时，界面和 API 均禁止确认新用例，以免给任务新增无法执行的验收条件。截图保存在本机 `output/product/verification-accepted.jpg`。真实托管执行、MCP 候选提交、自动发布与效果验证仍待完成。
+
+2026-11-30，[PR #24](https://github.com/Dachein/matrix-land/pull/24) 在提交 `949aa1a437ded29cff4f83928651f41cca7dbd70` 的 [push](https://github.com/Dachein/matrix-land/actions/runs/46389179672) 和 [pull request](https://github.com/Dachein/matrix-land/actions/runs/46389227161) 检查通过后合入。最终本地质量流程通过 2,536 项测试、类型检查与生产构建。试用环境部署版本为 `2bf8673bc8abb1c596946ea7ff45a93860e45471`。
+
+标准升级完成数据库备份、core 0012 迁移和 Auth、Apps、Knowledge、MCP、Live、Portal 发布。90 项线上核验全部通过，包括门户构建匹配、新增验证入口匿名拒绝、5 张验证表与 9 个触发器、外键完整性和实际 MCP Worker 执行开关为关闭。独立官网与其他 Pages 项目部署 ID 保持原值。用户可以在 [改进中心](https://play.matrixland.si/improvements) 的任务中查看独立验证界面，并在当前配置下准备未提交用例及保存候选包。隔离执行和 Models/Mate Runtime 继续关闭，真实托管执行与登录后的线上用户验收仍待完成。数据库备份和完整核验结果保存在本机忽略目录。

@@ -11,10 +11,11 @@ import {deliveryReportSchema,type DeliveryDecision,type DeliveryReport,type Deli
 import type {VerificationReceipt} from '../../../../src/shared/improvementVerification';
 import {useVerificationI18n} from '../../../../src/portal/i18n/useVerificationI18n';
 import {canAcceptDelivery} from '../../../../src/portal/improvements/deliveryReview';
+import {ImprovementReleaseObservations} from './ImprovementReleaseObservations';
 import {VerificationResultView} from './ImprovementVerifications';
 
 const initialReport = (): DeliveryReport => ({summary:'',checks:[{criterion:'',outcome:'not_run',evidence:''}],artifacts:[]});
-export function ImprovementDeliveries({signalId,readOnly,suggestedRun,suggestedVerification,verificationRevision=0}:{signalId:string;readOnly:boolean;suggestedRun?:DeliveryReport['run'];suggestedVerification?:VerificationReceipt;verificationRevision?:number}) {
+export function ImprovementDeliveries({signalId,readOnly,appScoped,suggestedRun,suggestedVerification,verificationRevision=0}:{signalId:string;readOnly:boolean;appScoped?:boolean;suggestedRun?:DeliveryReport['run'];suggestedVerification?:VerificationReceipt;verificationRevision?:number}) {
   const {t,locale} = useDeliveryI18n();
   const {t:executionText}=useExecutionI18n();
   const {t:verificationText}=useVerificationI18n();
@@ -109,5 +110,6 @@ export function ImprovementDeliveries({signalId,readOnly,suggestedRun,suggestedV
       <div className="improvements-actions"><Button type="submit" disabled={disabled||!canSubmit||!deliveryReportSchema.safeParse(report).success} isLoading={busy}>{t('submit')}</Button><Button disabled={busy} onClick={()=>setEditing(false)}>{t('cancel')}</Button></div>
     </form>}
     {view&&!!view.events.length&&<section><h4>{t('history')}</h4><ol className="improvement-history">{view.events.map(event=><li key={event.id}><strong>#{event.revision} · {t(event.kind)}</strong><time>{new Date(event.createdAt).toLocaleString(locale)}</time>{event.reason&&<p>{event.reason}</p>}{event.kind==='submitted'&&<Button disabled={busy||loading} size="compact" onClick={()=>setQuery({...query,delivery:event.deliveryId})}>{t('view')}</Button>}</li>)}</ol>{view.nextBefore&&<Button disabled={busy||loading} onClick={()=>setQuery({...query,before:view.nextBefore!})}>{t('more')}</Button>}{query.delivery&&<Button disabled={busy||loading} onClick={()=>setQuery({})}>{t('latest')}</Button>}</section>}
+    {appScoped && <ImprovementReleaseObservations signalId={signalId} deliveryRevision={view?.revision??0} disabled={Boolean(disabled)}/>}
   </section>;
 }

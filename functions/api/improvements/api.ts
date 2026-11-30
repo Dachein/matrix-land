@@ -2,6 +2,8 @@ import {resolveBoundPortalUser} from '../identity/subjectBindings.ts';
 import { createForumServices } from '../forum/api.ts';
 import { createMateRuntimeServices } from '../mateRuntime/api.ts';
 import { createImprovementsApi } from './service.ts';
+import {createImprovementReleaseObservationsApi} from './releaseObservations.ts';
+import {readAppReleaseEvidence} from './releaseSource.ts';
 import { createImprovementDeliveriesApi } from './deliveries.ts';
 import { createImprovementExecutionsApi } from './executions.ts';
 import {createImprovementVerificationApi} from './verification.ts';
@@ -11,7 +13,9 @@ import type {PagesContext} from '../env.ts';
 export function createImprovementsServices() {
   const { forumApi } = createForumServices();
   const { matePreviewSessionApi } = createMateRuntimeServices();
-  return {improvementVerificationApi:{
+  return {improvementReleaseObservationsApi:createImprovementReleaseObservationsApi({
+    resolveCurrentUser:resolveBoundPortalUser,readRelease:readAppReleaseEvidence
+  }),improvementVerificationApi:{
     ...createImprovementVerificationApi({resolveCurrentUser:resolveBoundPortalUser,enabled:context=>context.env.WORKSPACE_VERIFICATION_ENABLED==='1'}),
     async execute(context:PagesContext,id:string,requestId:string){
       const user=await resolveBoundPortalUser(context);return dispatchVerification(context,user.id,id,requestId);

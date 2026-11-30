@@ -8,7 +8,7 @@ import { resolveSecret, validateCredentials, installationCredentials } from './c
 import { Cloudflare } from './cloudflare.mjs';
 import { renderWorker, runtimeVariables } from './render.mjs';
 import { command } from './process.mjs';
-import { initializeEntra, initializeLiteLLM } from './integrations.mjs';
+import { initializeEntra, initializeLiteLLM, initializeKnowledgeResource } from './integrations.mjs';
 import { deployServer, backupAndRestoreServer } from './server.mjs';
 import { deployWithMetadataRetry } from './deployRetry.mjs';
 import { backupFtsDatabase } from './databaseBackup.mjs';
@@ -71,6 +71,9 @@ export async function applyPlan(plan,root,{directory=resolve(root,'.workspace',p
     await cf.query(id,'UPDATE auth_login_email_policy SET mode = ?, allowed_domains_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 1',['company_email_only',JSON.stringify(plan.config.identity.allowedEmailDomains)]);
     if(!state.deployedRelease){const hash=createHash('sha256').update(vault.OWNER_CLAIM_TOKEN).digest('base64url'),now=Math.floor(Date.now()/1000);await cf.query(id,`INSERT INTO workspace_bootstrap_claim(id,token_hash,email,expires_at,created_at) SELECT 1,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM workspace_ownership) ON CONFLICT(id) DO NOTHING`,[hash,plan.config.identity.ownerEmail,now+86400,now]);}
     return {policy:'company_email_only',ownership:'requires-verified-email-claim'};
+   }
+   if(step.id==='identity:knowledge-resource'){
+    return initializeKnowledgeResource(cf,state.resources['d1:auth'].id,runtimeVariables(plan,state).KNOWLEDGE_PUBLIC_URL);
    }
    if(kind==='stage'||(kind==='deploy'&&name!=='portal')){
     if(kind==='stage'&&state.deployedServices?.includes(name))return {skipped:'existing-service'};

@@ -216,7 +216,9 @@ test('knowledge folders expose paged children and file source links in the mobil
   const detail=page.locator('.data-map-detail');
   await expectInsideViewport(detail.getByRole('heading',{name:folder.title,exact:true}));
   await detail.getByRole('button',{name:'浏览文件夹'}).click();
-  await page.locator('.data-map-layout aside').getByRole('button',{name:/市场报告\.md/}).click();
+  const child=page.locator('.data-map-layout aside').getByRole('button',{name:/市场报告\.md/});
+  await expectInsideViewport(child);
+  await child.click();
   await expect(detail.getByRole('link',{name:'在知识库中打开文件'})).toHaveAttribute('href','/k/view/file-1');
   await expect(detail.getByRole('button',{name:/研究资料/}).first()).toBeVisible();
   await expectNoHorizontalOverflow(detail);

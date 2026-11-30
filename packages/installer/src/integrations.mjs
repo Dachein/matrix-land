@@ -53,3 +53,9 @@ export async function initializeEntra(config,state,vault,{save,saveVault,env=pro
  if(!vault.ENTRA_CLIENT_SECRET){const displayName=`workspace-installer-${state.entraUniqueName}`;for(const p of app.passwordCredentials??[])if(p.displayName===displayName)await call(`/applications/${app.id}/removePassword`,{method:'POST',body:{keyId:p.keyId}});const password=await call(`/applications/${app.id}/addPassword`,{method:'POST',body:{passwordCredential:{displayName,endDateTime:entra.expiresAt}}});if(!password.secretText)throw new Error('entra_credential_response_missing');vault.ENTRA_CLIENT_SECRET=password.secretText;await saveVault();state.entraCredentialId=password.keyId;await save();}
  return {clientId:app.appId,loginAcceptance:'pending',expiresAt:entra.expiresAt};
 }
+export async function initializeKnowledgeResource(cf, databaseId, audience) {
+ await cf.query(databaseId, `INSERT INTO auth_resource_clients (id,name,status,audience,access_mode,allowed_scopes_json)
+  VALUES('workspace-knowledge','Workspace Knowledge','listed',?,'public',?) ON CONFLICT(id) DO NOTHING`,
+  [audience,JSON.stringify(['workspace:knowledge:read'])]);
+ return {resourceId:'workspace-knowledge'};
+}

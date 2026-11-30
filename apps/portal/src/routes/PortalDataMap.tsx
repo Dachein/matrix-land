@@ -26,6 +26,7 @@ function MapObjects({active,initialRef,knowledgeEnabled,onOpenModel}:{active:boo
  const[after,setAfter]=useState<string>(),[revision,setRevision]=useState(0),[input,setInput]=useState(initialRef??''),[inputError,setInputError]=useState(false);
  const epoch=useRef(0);
  const detailPane=useRef<HTMLDivElement>(null),detailHeading=useRef<HTMLHeadingElement>(null),openedInitial=useRef(false);
+ const objectList=useRef<HTMLElement>(null);
  const wasActive=useRef(active);
  useEffect(()=>{if(active&&!wasActive.current)setRevision(v=>v+1);wasActive.current=active;},[active]);
  const message=(value:unknown)=>t(value instanceof DataMapError&&value.status===401?'map.error.auth':value instanceof DataMapError&&value.status===404?'map.error.missing':'map.error.general');
@@ -46,7 +47,7 @@ function MapObjects({active,initialRef,knowledgeEnabled,onOpenModel}:{active:boo
   <PageHeading id="data-map-title" title={t('map.title')} eyebrow={t('map.eyebrow')} subtitle={t('map.subtitle')} actions={<Button onClick={()=>{setAfter(undefined);setRevision(v=>v+1);}}>{t('map.refresh')}</Button>}/>
   <p className="data-map-scope">{t('map.scope')}</p>
   <div className="data-map-layout">
-   <aside>
+   <aside ref={objectList}>
     <FormField label={t('map.type')}><SelectInput value={kind} onChange={e=>{setKind(e.target.value);setParent(undefined);setAfter(undefined);setSelected(undefined);}}>{(['app','ontology_model','agent','feedback','task'] as const).map(value=><option key={value} value={value}>{t(`map.kind.${value}`)}</option>)}{knowledgeEnabled&&<option value="knowledge_object">{t('map.kind.knowledge_object')}</option>}{parent&&kind.endsWith('_version')&&<option value={kind}>{t(kind==='app_version'?'map.kind.app_version':kind==='ontology_version'?'map.kind.ontology_version':'map.kind.agent_version')}</option>}</SelectInput></FormField>
     {parent&&<p className="data-map-scope"><code>{parent}</code></p>}
     {parent&&kind==='knowledge_object'&&<Button onClick={()=>{setParent(undefined);setAfter(undefined);}}>{t('map.knowledgeRoots')}</Button>}
@@ -68,7 +69,7 @@ function MapObjects({active,initialRef,knowledgeEnabled,onOpenModel}:{active:boo
      {detail.object.kind==='app'&&<Button onClick={()=>{setParent(detail.object.ref);setKind('ontology_model');setAfter(undefined);setSelected(undefined);}}>{t('map.browseModels')}</Button>}
      {feedback&&<ButtonLink href={portalRoutePath({page:'improvements',signalId:parseObjectRef(feedback.ref).id})}>{t('map.openImprovement')}</ButtonLink>}
      {detail.object.kind==='knowledge_object'&&(detail.object.status==='folder'
-      ? <Button disabled={parent===detail.object.ref} onClick={()=>{setKind('knowledge_object');setParent(detail.object.ref);setAfter(undefined);}}>{t('map.browseKnowledgeFolder')}</Button>
+      ? <Button disabled={parent===detail.object.ref} onClick={()=>{setKind('knowledge_object');setParent(detail.object.ref);setAfter(undefined);objectList.current?.scrollIntoView({block:'start'});}}>{t('map.browseKnowledgeFolder')}</Button>
       : <ButtonLink href={`/k/view/${encodeURIComponent(parseObjectRef(detail.object.ref).id)}`}>{t('map.openKnowledgeFile')}</ButtonLink>)}
      {detail.object.kind.startsWith('ontology_')&&<><p className="data-map-scope">{t('map.modelScope')}</p><Button onClick={()=>{const reference=parseObjectRef(detail.object.ref);onOpenModel(reference.kind==='ontology_model'?reference.id:reference.parentId!,reference.kind==='ontology_version'?Number(reference.id):undefined);}}>{t('map.openModel')}</Button></>}
      <h3>{t('map.relations')}</h3>

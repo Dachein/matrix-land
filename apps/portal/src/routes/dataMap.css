@@ -49,7 +49,7 @@
   background: var(--portal-paper);
 }
 @media (max-width: 860px) { .portal-data-map { padding: 20px 16px; } }
-@media (max-width: 760px) { .data-map-detail { scroll-margin-block-start: 84px; } }
+@media (max-width: 760px) { .data-map-detail, .data-map-layout > aside { scroll-margin-block-start: 84px; } }
 @container (max-width: 740px) {
   .data-map-layout { grid-template-columns: minmax(0, 1fr); }
   .data-map-detail { padding-inline-start: 0; padding-top: 24px; border-inline-start: 0; border-top: 1px solid var(--portal-line); }

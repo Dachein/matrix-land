@@ -1,4 +1,5 @@
 import { createImprovementsApi } from '../../../../functions/api/improvements/service.ts';
+import { readImprovementExecutionHistory } from '../../../../functions/api/improvements/executions.ts';
 import { createImprovementDeliveriesApi } from '../../../../functions/api/improvements/deliveries.ts';
 import { createImprovementVerificationApi } from '../../../../functions/api/improvements/verification.ts';
 import { readImprovementRun } from './runtimeEvidence.ts';
@@ -8,7 +9,7 @@ import { assertScope } from '../auth.ts';
 import { HttpError, type Env, type Principal } from '../types.ts';
 
 export async function callImprovementTool(name: string, args: Record<string, unknown>, env: Env, principal: Principal, requestId?: string) {
-  const read = ['improvement_list','improvement_get','improvement_deliveries','improvement_verifications','improvement_verification_result'].includes(name);
+  const read = ['improvement_list','improvement_get','improvement_executions','improvement_deliveries','improvement_verifications','improvement_verification_result'].includes(name);
   assertScope(principal, [read ? 'workspace:improvements:read' : 'workspace:improvements:write']);
   const context = Object.fromEntries(Object.entries({
     agentType: principal.agentType, clientId: principal.clientId, connectionId: principal.connectionId,
@@ -52,6 +53,7 @@ export async function callImprovementTool(name: string, args: Record<string, unk
       case 'improvement_submit': return await api.create(ctx);
       case 'improvement_propose': return await api.propose(ctx,String(id));
       case 'improvement_merge': return await api.merge(ctx,String(id));
+      case 'improvement_executions': return await readImprovementExecutionHistory(ctx,String(id),deps.resolveCurrentUser);
       case 'improvement_deliveries': return await deliveries.read(ctx,String(id));
       case 'improvement_deliver': return await deliveries.submit(ctx,String(id));
       case 'improvement_verifications': return await verification.read(ctx,String(id));

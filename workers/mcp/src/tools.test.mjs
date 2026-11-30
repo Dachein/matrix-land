@@ -3879,3 +3879,29 @@ describe("Mate Call work Thread contract", () => {
     assert.equal(calls.length,1); assert.ok(calls[0].url.pathname.endsWith("/tasks/task_12345678/receipt")); assert.equal(calls[0].method,"POST");
   });
 });
+
+it("projects collaboration data and rejects a bad or oversized Runtime response", async () => {
+  const args = { action: "collaboration", mateId: "coordinator", taskId: "task-1" };
+  const actor = { sub: "user-1", orgId: "org-1", scopes: ["workspace:apps:read"] };
+  const requested = { mateId: args.mateId, taskId: args.taskId };
+  const node = { ...requested, displayName: "Coordinator", releaseId: "release-1", status: "completed" };
+  let response = () => Response.json({
+    requested, coordinator: { ...node, privateContext: "filtered" }, workers: [], unavailable: false, token: "filtered"
+  });
+  const runtime = {
+    AUTH_ISSUER: "https://auth.example.test",
+    MATE_RUNTIME_JWT_SECRET: "synthetic-runtime-key-for-collaboration-testing",
+    MATE_RUNTIME: { fetch: async () => response() }
+  };
+  const read = () => callPublicMcpTool("mate_call", args, runtime, actor);
+  const permissioned = await read();
+  assert.deepEqual(permissioned.coordinator, node);
+  assert.equal(Object.hasOwn(permissioned, "token"), false);
+
+  response = () => Response.json({ requested: { ...requested, taskId: "other-task" }, coordinator: null, workers: [], unavailable: false });
+  await assert.rejects(read(), { status: 502, code: "mate_runtime_collaboration_invalid" });
+  response = () => new Response("x".repeat(262145));
+  await assert.rejects(read(), { status: 502, code: "execution_runtime_invalid" });
+  response = () => Response.redirect("https://another-runtime.example.test", 302);
+  await assert.rejects(read(), { status: 502 });
+});

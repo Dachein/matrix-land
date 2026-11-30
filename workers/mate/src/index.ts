@@ -205,7 +205,7 @@ async function route(request: Request, env: RuntimeEnv) {
     throw new RuntimeHttpError(404, "runtime_workspace_route_not_found");
   }
 
-  const match = url.pathname.match(/^\/v1\/(owner-test\/)?mates\/([^/]+)(?:\/(runtime|conversations|tasks|preferences|approvals|todos|reminders|threads))?(?:\/([^/]+))?(?:\/(decision|run|runs|receipt|cancel))?$/);
+  const match = url.pathname.match(/^\/v1\/(owner-test\/)?mates\/([^/]+)(?:\/(runtime|conversations|tasks|preferences|approvals|todos|reminders|threads))?(?:\/([^/]+))?(?:\/(decision|run|runs|receipt|cancel|collaboration))?$/);
   if (!match?.[2]) throw new RuntimeHttpError(404, "runtime_route_not_found");
   const mode: RuntimeMode = match[1] ? "preview" : "live";
   const mateId = decodeURIComponent(match[2]);

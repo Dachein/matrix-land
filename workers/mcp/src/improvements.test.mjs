@@ -11,7 +11,7 @@ import {executeVerificationRequest} from './verification/requests.ts';
 import {parsePortalRoute} from '../../../apps/portal/src/routing/portalRoutes.ts';
 function fixture(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,status TEXT);INSERT INTO users VALUES('alice','same@test.invalid','active'),('bob','same@test.invalid','active'),('inactive','inactive@test.invalid','disabled');");
- for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql'])sql.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
+ for(const name of ['0004_improvements.sql','0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0009_improvement_executions.sql','0012_improvement_verifications.sql'])sql.exec(readFileSync(new URL('../../../schemas/core/'+name,import.meta.url),'utf8'));
  const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null;},async all(){return{results:sql.prepare(query).all(...args)};},async run(){const result=sql.prepare(query).run(...args);return{...result,meta:result};}};}};},async batch(statements){sql.exec('BEGIN');try{for(const statement of statements)await statement.run();sql.exec('COMMIT');}catch(error){sql.exec('ROLLBACK');throw error;}}};
  const principal={sub:'alice',scopes:['workspace:improvements:read','workspace:improvements:write'],clientId:'client-one',connectionId:'connection-one',agentType:'codex'};
  const call=(name,args={},p=principal)=>callPublicMcpTool(name,args,{DB:db},p,'request-one');
@@ -185,4 +185,35 @@ test('Runtime candidate submission requires an approved write and records the au
  const row=sql.prepare('SELECT actor_context_json FROM improvement_verification_candidates WHERE id=?').get(stored.id);
  assert.equal(JSON.parse(row.actor_context_json).mateId,'mate-one');
  assert.equal(sql.prepare('SELECT count(*) n FROM improvement_verification_requests').get().n,0);
+});
+
+test('execution discovery pages host metadata without entering Runtime and keeps drafts private',async t=>{
+ const {sql,call,principal}=fixture(t),id=(await call('improvement_submit',feedback)).signal.id;
+ await call('improvement_propose',{id,objective:'Test coordinated work',acceptanceCriteria:'Check the worker evidence'});
+ const task=sql.prepare('SELECT id FROM improvement_tasks WHERE signal_id=?').get(id).id;
+ const limits={maxModelRequests:5,maxToolCalls:8,timeoutSeconds:90};
+ const request=sql.prepare('INSERT INTO improvement_execution_requests VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+ const bind=sql.prepare('INSERT INTO improvement_execution_dispatch(execution_id,runtime_task_id,updated_at) VALUES(?,?,?)');
+ const now='2026-11-30T09:00:00Z';
+ for(let attempt=1;attempt<=22;attempt++){
+  const entry=crypto.randomUUID();
+  request.run(entry,id,task,'alice',attempt,'coordinator','coordinator-r1',JSON.stringify({limits}),'never-disclose-instruction','attempt-'+attempt,now);
+  bind.run(entry,attempt===22?'admitted-runtime-task':null,now);
+ }
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('metadata read must not touch Runtime');});
+ const args={action:'executions',id},onlyRead={...principal,scopes:['workspace:improvements:read']};
+ const page=await call('improvement_read',args,onlyRead);
+ assert.equal(page.executions.length,20);
+ assert.equal(page.executions[0].runtimeTaskId,'admitted-runtime-task');
+ assert.equal(page.executions[0].mateId,'coordinator');
+ assert.deepEqual(page.executions[0].limits,limits);
+ assert.equal(page.nextBefore,3);
+ assert.doesNotMatch(JSON.stringify(page),/never-disclose-instruction|attempt-22/);
+ const earlier=await call('improvement_read',{...args,before:page.nextBefore},onlyRead);
+ assert.deepEqual(earlier.executions.map(entry=>entry.attempt),[2,1]);assert.equal(earlier.nextBefore,null);
+ await assert.rejects(call('improvement_read',args,{...onlyRead,sub:'bob'}),{status:404});
+ await assert.rejects(call('improvement_read',args,{...onlyRead,scopes:['workspace:apps:read']}),{status:403});
+ await assert.rejects(call('improvement_read',{...args,before:0},onlyRead),{status:400});
+ await assert.rejects(call('improvement_read',{...args,taskId:'forged'},onlyRead),{status:400});
+ assert.equal(sql.prepare('SELECT count(*) n FROM improvement_execution_events').get().n,0);
 });

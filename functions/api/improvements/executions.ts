@@ -18,26 +18,47 @@ function assertWrite(request:Request) {
   if(origin&&origin!==new URL(request.url).origin)throw new HttpError(403,'execution_origin_invalid');
 }
 
+async function owned(context:PagesContext,id:string,resolveCurrentUser:Dependencies['resolveCurrentUser']) {
+  const user=await resolveCurrentUser(context),db=requireDb(context.env.DB);
+  const task=await db.prepare(`SELECT t.id,t.objective,t.acceptance_criteria AS criteria,
+    EXISTS(SELECT 1 FROM improvement_merges WHERE source_signal_id=t.signal_id) AS merged
+    FROM improvement_tasks t WHERE t.signal_id=? AND t.author_user_id=?`)
+    .bind(id,user.id).first<{id:string;objective:string;criteria:string;merged:number}>();
+  if(!task)throw new HttpError(404,'improvement_task_not_found');
+  return {user,db,task};
+}
+function metadata(value:Row):ImprovementExecution {
+  const input=JSON.parse(value.input_json) as ImprovementExecutionInput;
+  return {id:value.id,attempt:value.attempt,mateId:value.mate_id,releaseId:value.release_id,createdAt:value.created_at,
+    limits:input.limits,runtimeTaskId:value.runtime_task_id,settled:Boolean(value.settled_at),
+    admissionClosed:value.terminal_status==='cancelled'&&!value.runtime_task_id};
+}
+
+function executionBefore(request:Request) {
+  const query=new URL(request.url).searchParams;
+  const before=query.has('before')?Number(query.get('before')):1001;
+  if(!Number.isInteger(before)||before<1||before>1001)throw new HttpError(400,'invalid_execution_cursor');
+  return before;
+}
+
+async function executionHistory(db:D1Database,taskId:string,before:number) {
+  const values=await db.prepare(`SELECT ${projection} FROM ${from} WHERE r.task_id=? AND r.attempt<? ORDER BY r.attempt DESC LIMIT 21`)
+  .bind(taskId,before).all<Row>();
+  const executions=(values.results??[]).slice(0,20).map(metadata);
+  return {executions,nextBefore:(values.results??[]).length>20?executions.at(-1)!.attempt:null};
+}
+
+/** Returns host-owned attempt metadata without contacting or changing Runtime. */
+export async function readImprovementExecutionHistory(context:PagesContext,id:string,resolveCurrentUser:Dependencies['resolveCurrentUser']) {
+  const {db,task}=await owned(context,id,resolveCurrentUser);
+  return executionHistory(db,task.id,executionBefore(context.request));
+}
+
 export function createImprovementExecutionsApi(deps:Dependencies) {
-  async function owned(context:PagesContext,id:string) {
-    const user=await deps.resolveCurrentUser(context),db=requireDb(context.env.DB);
-    const task=await db.prepare(`SELECT t.id,t.objective,t.acceptance_criteria AS criteria,
-      EXISTS(SELECT 1 FROM improvement_merges WHERE source_signal_id=t.signal_id) AS merged
-      FROM improvement_tasks t WHERE t.signal_id=? AND t.author_user_id=?`)
-      .bind(id,user.id).first<{id:string;objective:string;criteria:string;merged:number}>();
-    if(!task)throw new HttpError(404,'improvement_task_not_found');
-    return {user,db,task};
-  }
   function enabled(context:PagesContext) {requireSourceModule(context,{kind:'agent_run',mateId:'pending',taskId:'pending',runId:'pending'});}
   async function row(db:D1Database,taskId:string,id?:string) {
     return db.prepare(`SELECT ${projection} FROM ${from} WHERE r.task_id=? ${id?'AND r.id=?':''} ORDER BY r.attempt DESC LIMIT 1`)
       .bind(taskId,...(id?[id]:[])).first<Row>();
-  }
-  function metadata(value:Row):ImprovementExecution {
-    const input=JSON.parse(value.input_json) as ImprovementExecutionInput;
-    return {id:value.id,attempt:value.attempt,mateId:value.mate_id,releaseId:value.release_id,createdAt:value.created_at,
-      limits:input.limits,runtimeTaskId:value.runtime_task_id,settled:Boolean(value.settled_at),
-      admissionClosed:value.terminal_status==='cancelled'&&!value.runtime_task_id};
   }
   function request(value:Row) {
     const input=JSON.parse(value.input_json) as ImprovementExecutionInput;
@@ -92,7 +113,7 @@ export function createImprovementExecutionsApi(deps:Dependencies) {
     return runtimeAgent(await deps.runtime(context,{mateId},'inspect'),mateId);
   }
   async function continueRequest(context:PagesContext,id:string,executionId:string,action:'resume'|'cancel') {
-    const {db,task}=await owned(context,id);
+    const {db,task}=await owned(context,id,deps.resolveCurrentUser);
     let value=await row(db,task.id,executionId);
     if(!value)throw new HttpError(404,'execution_not_found');
     if(value.settled_at)return {execution:metadata(value),task:await readCurrent(context,db,value)};
@@ -132,16 +153,16 @@ export function createImprovementExecutionsApi(deps:Dependencies) {
   }
   return {
     async collaboration(context:PagesContext,id:string,executionId:string) {
-      const {db,task}=await owned(context,id);enabled(context);
+      const {db,task}=await owned(context,id,deps.resolveCurrentUser);enabled(context);
       const value=await row(db,task.id,executionId);
       if(!value?.runtime_task_id)throw new HttpError(404,'execution_not_found');
       const parsed=mateCollaborationSchema.safeParse(await deps.runtime(context,{mateId:value.mate_id,taskId:value.runtime_task_id},'collaboration'));
       if(!parsed.success||parsed.data.requested.mateId!==value.mate_id||parsed.data.requested.taskId!==value.runtime_task_id)throw new HttpError(502,'execution_runtime_invalid');
       return parsed.data;
     },
-    async inspect(context:PagesContext,id:string,mateId:string) {await owned(context,id);return inspect(context,mateId);},
+    async inspect(context:PagesContext,id:string,mateId:string) {await owned(context,id,deps.resolveCurrentUser);return inspect(context,mateId);},
     async submit(context:PagesContext,id:string) {
-      const {user,db,task}=await owned(context,id);enabled(context);
+      const {user,db,task}=await owned(context,id,deps.resolveCurrentUser);enabled(context);
       assertWrite(context.request);
       const key=requestKey(context.request),parsed=improvementExecutionInputSchema.safeParse(await body(context.request));
       if(!parsed.success)throw new HttpError(400,'invalid_execution_input');
@@ -184,9 +205,8 @@ export function createImprovementExecutionsApi(deps:Dependencies) {
     resume:async(context:PagesContext,id:string,executionId:string)=>{assertWrite(context.request);return continueRequest(context,id,executionId,'resume');},
     cancel:async(context:PagesContext,id:string,executionId:string)=>{assertWrite(context.request);return continueRequest(context,id,executionId,'cancel');},
     async read(context:PagesContext,id:string):Promise<ImprovementExecutionView> {
-      const {db,task}=await owned(context,id),query=new URL(context.request.url).searchParams;
-      const before=query.has('before')?Number(query.get('before')):1001;
-      if(!Number.isInteger(before)||before<1||before>1001)throw new HttpError(400,'invalid_execution_cursor');
+      const {db,task}=await owned(context,id,deps.resolveCurrentUser),query=new URL(context.request.url).searchParams;
+      const before=executionBefore(context.request);
       const latest=await row(db,task.id),selectedId=query.get('execution')??latest?.id;
       let selected=selectedId?await row(db,task.id,selectedId):null;
       if(selectedId&&!selected)throw new HttpError(404,'execution_not_found');
@@ -195,9 +215,7 @@ export function createImprovementExecutionsApi(deps:Dependencies) {
         try{current=await readCurrent(context,db,selected);}catch{runtimeAvailable=false;}
         selected=await row(db,task.id,selected.id);
       }
-      const values=await db.prepare(`SELECT ${projection} FROM ${from} WHERE r.task_id=? AND r.attempt<? ORDER BY r.attempt DESC LIMIT 21`).bind(task.id,before).all<Row>();
-      const executions=(values.results??[]).slice(0,20).map(metadata);
-      return {latestAttempt:latest?.attempt??0,readOnly:Boolean(task.merged),executions,nextBefore:(values.results??[]).length>20?executions.at(-1)!.attempt:null,
+      return {latestAttempt:latest?.attempt??0,readOnly:Boolean(task.merged),...await executionHistory(db,task.id,before),
         selected:selected?metadata(selected):null,task:current,runtimeAvailable};
     }
   };

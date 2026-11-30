@@ -63,7 +63,7 @@ describe("Portal native resource boundaries", () => {
     assert.match(knowledgeRoute, /PortalKnowledgeWorkspace/);
   });
 
-  it("keeps Gateway Admin native to Portal and contract-bound to LiteLLM", async () => {
+  it("keeps Gateway Admin on the independent LiteLLM plugin contract", async () => {
     const files = [
       join(sourceRoot, "routes", "PortalAdminGateway.tsx"),
       join(sourceRoot, "components", "admin", "PortalAdminGatewayDialogs.tsx"),
@@ -116,12 +116,6 @@ describe("Portal native resource boundaries", () => {
         hook: "useAdminUsers",
         inner: "PortalAdminUsersAuthenticated",
         outer: "PortalAdminUsers"
-      },
-      {
-        file: "PortalAdminGateway.tsx",
-        hook: "usePortalAdminGateway",
-        inner: "PortalAdminGatewayAuthenticated",
-        outer: "PortalAdminGateway"
       },
       {
         file: "PortalAdminMcpConnections.tsx",

@@ -1,0 +1,664 @@
+:where([data-litellm-admin]).portal-admin-workspace {
+  max-width: 1500px;
+}
+
+:where([data-litellm-admin]) .portal-admin-page {
+  display: grid;
+  gap: var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-heading {
+  align-items: end;
+  border-bottom: 0;
+  display: grid;
+  gap: var(--portal-space-6);
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-bottom: var(--portal-space-6);
+  padding-block: var(--fw-space-6);
+}
+
+:where([data-litellm-admin]) .portal-admin-source {
+  align-items: flex-end;
+  display: grid;
+  gap: var(--portal-space-1);
+  justify-items: end;
+  padding-bottom: var(--portal-space-1);
+}
+
+:where([data-litellm-admin]) .portal-admin-source span {
+  align-items: center;
+  color: var(--portal-green);
+  display: inline-flex;
+  font-size: var(--portal-type-body);
+  font-weight: var(--fw-weight-strong);
+  gap: var(--portal-space-2);
+}
+
+:where([data-litellm-admin]) .portal-admin-source small {
+  color: var(--portal-soft);
+  font-size: var(--portal-type-ui);
+}
+
+:where([data-litellm-admin]) .portal-admin-section-bar {
+  align-items: center;
+  display: flex;
+  gap: var(--portal-space-4);
+  justify-content: space-between;
+}
+
+:where([data-litellm-admin]) .portal-admin-sections {
+  width: min(100%, 560px);
+}
+
+:where([data-litellm-admin]) .portal-admin-metrics {
+  background: var(--fw-color-surface);
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+:where([data-litellm-admin]) .portal-admin-metrics > div {
+  display: grid;
+  gap: var(--portal-space-2);
+  min-height: 104px;
+  padding: var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-metrics > div + div {
+  border-left: 1px solid var(--portal-line);
+}
+
+:where([data-litellm-admin]) .portal-admin-metrics span {
+  color: var(--portal-muted);
+  font-size: var(--portal-type-ui);
+  font-weight: var(--fw-weight-strong);
+  text-transform: uppercase;
+}
+
+:where([data-litellm-admin]) .portal-admin-metrics strong {
+  align-self: end;
+  font-size: var(--portal-type-section);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+:where([data-litellm-admin]) .portal-admin-panel {
+  background: var(--portal-paper);
+  border: 0;
+  box-shadow: var(--portal-shadow-paper);
+  min-width: 0;
+}
+
+:where([data-litellm-admin]) .portal-admin-panel-heading {
+  align-items: end;
+  border-bottom: 1px solid var(--portal-line);
+  display: flex;
+  gap: var(--portal-space-4);
+  justify-content: space-between;
+  min-height: 84px;
+  padding: var(--portal-space-4) var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-panel-heading h2 {
+  font-size: var(--portal-type-title);
+  margin: var(--portal-space-1) 0 0;
+}
+
+:where([data-litellm-admin]) .portal-admin-panel-heading > span {
+  color: var(--portal-soft);
+  font-size: var(--portal-type-ui);
+  font-weight: var(--fw-weight-bold);
+}
+
+:where([data-litellm-admin]) .portal-admin-toolbar {
+  align-items: center;
+  border-bottom: 1px solid var(--portal-line);
+  display: flex;
+  gap: var(--portal-space-3);
+  justify-content: flex-end;
+  padding: var(--portal-space-3) var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-search {
+  align-items: center;
+  border: 0;
+  display: flex;
+  gap: var(--portal-space-2);
+  margin-right: auto;
+  min-height: var(--fw-control-height);
+  padding: 0 var(--portal-space-3);
+  width: min(100%, 420px);
+  border-bottom: var(--fw-border-width) solid var(--fw-color-border);
+  background: transparent;
+}
+
+:where([data-litellm-admin]) .portal-admin-search:focus-within {
+  border-bottom-color: var(--portal-focus-ring);
+  box-shadow: inset 0 -2px 0 var(--portal-focus-ring);
+}
+
+:where([data-litellm-admin]) .portal-admin-search input {
+  background: transparent;
+  border: 0;
+  color: var(--portal-ink);
+  flex: 1;
+  font: inherit;
+  min-width: 0;
+  outline: 0;
+}
+
+:where([data-litellm-admin]) .portal-admin-toolbar select {
+  background: var(--portal-paper);
+  border: 1px solid var(--portal-line-strong);
+  color: var(--portal-ink);
+  font: inherit;
+  min-height: 38px;
+  padding: 0 var(--portal-space-3);
+}
+
+:where([data-litellm-admin]) .portal-admin-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+:where([data-litellm-admin]) .portal-admin-table {
+  border-collapse: collapse;
+  font-size: var(--portal-type-body);
+  min-width: 880px;
+  width: 100%;
+}
+
+:where([data-litellm-admin]) .portal-admin-table.allocations {
+  min-width: 1040px;
+}
+
+:where([data-litellm-admin]) .portal-admin-table th {
+  background: var(--portal-paper-soft);
+  color: var(--portal-muted);
+  font-size: var(--portal-type-micro);
+  font-weight: var(--fw-weight-strong);
+  padding: var(--portal-space-3) var(--portal-space-4);
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+:where([data-litellm-admin]) .portal-admin-table td {
+  border-top: 1px solid var(--portal-line);
+  padding: var(--portal-space-3) var(--portal-space-4);
+  vertical-align: middle;
+}
+
+:where([data-litellm-admin]) .portal-admin-table tbody tr:hover {
+  background: var(--portal-paper-soft);
+}
+
+:where([data-litellm-admin]) .portal-admin-table td strong,
+:where([data-litellm-admin]) .portal-admin-table td small {
+  display: block;
+}
+
+:where([data-litellm-admin]) .portal-admin-table td strong {
+  font-variant-numeric: tabular-nums;
+}
+
+:where([data-litellm-admin]) .portal-admin-table td small {
+  color: var(--portal-soft);
+  font-size: var(--portal-type-ui);
+  margin-top: var(--portal-space-1);
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where([data-litellm-admin]) .portal-admin-table td:last-child {
+  text-align: right;
+}
+
+:where([data-litellm-admin]) .portal-admin-manage-button.iconButton {
+  height: 30px;
+  width: 30px;
+}
+
+:where([data-litellm-admin]) .portal-admin-table.compact {
+  min-width: 860px;
+}
+
+:where([data-litellm-admin]) .portal-admin-status {
+  align-items: center;
+  display: inline-flex;
+  font-size: var(--portal-type-ui);
+  font-weight: var(--fw-weight-strong);
+  gap: var(--portal-space-1);
+  white-space: nowrap;
+}
+
+:where([data-litellm-admin]) .portal-admin-table.has-actions th:last-child,
+:where([data-litellm-admin]) .portal-admin-table.has-actions td:last-child:not([colspan]),
+:where([data-litellm-admin]) .portal-admin-operations-page .portal-admin-table.has-actions th:last-child {
+  background: var(--portal-paper);
+  position: sticky;
+  right: 0;
+  min-width: 112px;
+  width: 112px;
+  z-index: 1;
+}
+
+:where([data-litellm-admin]) .portal-admin-table.has-actions th:last-child,
+:where([data-litellm-admin]) .portal-admin-operations-page .portal-admin-table.has-actions th:last-child {
+  background: var(--portal-paper-soft);
+}
+
+:where([data-litellm-admin]) .portal-admin-table.has-actions tbody tr:hover td:last-child:not([colspan]) {
+  background: var(--portal-paper-soft);
+}
+
+:where([data-litellm-admin]) .portal-admin-token-table {
+  min-width: 1120px;
+}
+
+:where([data-litellm-admin]) .portal-admin-token-table td:first-child,
+:where([data-litellm-admin]) .portal-admin-token-table td:nth-child(2) {
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+
+:where([data-litellm-admin]) .portal-admin-token-table td:nth-child(6) {
+  min-width: 150px;
+}
+
+:where([data-litellm-admin]) .portal-admin-table-note {
+  color: var(--portal-muted);
+  font-size: var(--portal-type-ui);
+  margin: 0;
+  padding: var(--portal-space-3) var(--portal-space-4);
+}
+
+:where([data-litellm-admin]) .portal-admin-usage-breakdown td:first-child {
+  max-width: 320px;
+  overflow-wrap: anywhere;
+}
+
+:where([data-litellm-admin]) .portal-admin-status::before {
+  background: currentColor;
+  border-radius: 50%;
+  content: "";
+  height: 7px;
+  width: 7px;
+}
+
+:where([data-litellm-admin]) .portal-admin-status.active {
+  color: var(--portal-green);
+}
+
+:where([data-litellm-admin]) .portal-admin-status.suspended {
+  color: var(--portal-warning);
+}
+
+:where([data-litellm-admin]) .portal-admin-model-list {
+  display: block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where([data-litellm-admin]) .portal-admin-empty-row {
+  color: var(--portal-muted);
+  padding: var(--portal-space-8) !important;
+  text-align: center !important;
+}
+
+:where([data-litellm-admin]) .portal-admin-state {
+  align-items: center;
+  background: var(--portal-paper);
+  border: 1px solid var(--portal-line);
+  display: flex;
+  gap: var(--portal-space-4);
+  min-height: 132px;
+  padding: var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-state.error {
+  border-left: 4px solid var(--portal-rose);
+}
+
+:where([data-litellm-admin]) .portal-admin-state h1,
+:where([data-litellm-admin]) .portal-admin-state h2,
+:where([data-litellm-admin]) .portal-admin-state p {
+  margin: 0;
+}
+
+:where([data-litellm-admin]) .portal-admin-state p,
+:where([data-litellm-admin]) .portal-admin-state small {
+  color: var(--portal-muted);
+}
+
+:where([data-litellm-admin]) .portal-admin-state .secondaryButton {
+  margin-left: auto;
+}
+
+:where([data-litellm-admin]) .portal-admin-notice {
+  border-left: 4px solid var(--portal-green);
+  color: var(--portal-green);
+  font-size: var(--portal-type-body);
+  font-weight: var(--fw-weight-strong);
+  padding: var(--portal-space-3) var(--portal-space-4);
+}
+
+:where([data-litellm-admin]) .portal-admin-notice.error {
+  border-color: var(--portal-rose);
+  color: var(--portal-rose);
+}
+
+:where([data-litellm-admin]) .portal-admin-usage-filters {
+  align-items: end;
+  border-bottom: 1px solid var(--portal-line);
+  display: grid;
+  gap: var(--portal-space-3);
+  grid-template-columns: minmax(180px, 1fr) 180px 180px;
+  padding: var(--portal-space-4) var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-usage-filters .formField {
+  display: grid;
+  gap: var(--portal-space-2);
+  margin: 0;
+}
+
+:where([data-litellm-admin]) .portal-admin-usage-filters .formFieldLabel,
+:where([data-litellm-admin]) .portal-admin-form-grid .formFieldLabel {
+  color: var(--portal-muted);
+  display: block;
+  font-size: var(--portal-type-ui);
+  font-weight: var(--fw-weight-strong);
+}
+
+:where([data-litellm-admin]) .portal-admin-usage-filters .textInput,
+:where([data-litellm-admin]) .portal-admin-usage-filters .selectInput,
+:where([data-litellm-admin]) .portal-admin-form-grid .textInput,
+:where([data-litellm-admin]) .portal-admin-form-grid .textArea {
+  width: 100%;
+}
+
+:where([data-litellm-admin]) .portal-admin-trend {
+  align-items: end;
+  border-bottom: 1px solid var(--portal-line);
+  display: flex;
+  gap: var(--portal-space-2);
+  height: 210px;
+  overflow-x: auto;
+  padding: var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-trend > p {
+  align-self: center;
+  color: var(--portal-muted);
+  margin: auto;
+}
+
+:where([data-litellm-admin]) .portal-admin-trend-column {
+  align-items: stretch;
+  display: flex;
+  flex: 1 0 22px;
+  flex-direction: column;
+  height: 100%;
+  justify-content: flex-end;
+  max-width: 64px;
+  min-width: 22px;
+}
+
+:where([data-litellm-admin]) .portal-admin-trend-column > span {
+  background: var(--portal-signal);
+  border-top: 2px solid var(--portal-ink);
+  min-height: 3px;
+}
+
+:where([data-litellm-admin]) .portal-admin-trend-column small {
+  color: var(--portal-soft);
+  font-size: var(--portal-type-micro);
+  margin-top: var(--portal-space-2);
+  text-align: center;
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog-overlay {
+  align-items: center;
+  background: var(--portal-ink-a34);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: var(--portal-space-5);
+  position: fixed;
+  z-index: 80;
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog {
+  background: var(--portal-paper);
+  border: 1px solid var(--portal-ink);
+  box-shadow: var(--portal-shadow-float);
+  max-height: min(860px, calc(100vh - 40px));
+  overflow: auto;
+  width: min(680px, 100%);
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog.compact {
+  width: min(520px, 100%);
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog-header {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--portal-line);
+  display: flex;
+  gap: var(--portal-space-4);
+  justify-content: space-between;
+  padding: var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog-header h2 {
+  font-size: var(--portal-type-title);
+  margin: var(--portal-space-1) 0;
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog-header small {
+  color: var(--portal-soft);
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog-body {
+  padding: var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-form-grid {
+  display: grid;
+  gap: var(--portal-space-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+:where([data-litellm-admin]) .portal-admin-form-grid .formField {
+  display: grid;
+  gap: var(--portal-space-2);
+}
+
+:where([data-litellm-admin]) .portal-admin-form-grid .formField.full {
+  grid-column: 1 / -1;
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog-actions {
+  align-items: center;
+  border-top: 1px solid var(--portal-line);
+  display: flex;
+  gap: var(--portal-space-3);
+  justify-content: space-between;
+  margin: var(--portal-space-5) calc(var(--portal-space-5) * -1) calc(var(--portal-space-5) * -1);
+  padding: var(--portal-space-4) var(--portal-space-5);
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog-actions > div {
+  display: flex;
+  gap: var(--portal-space-2);
+}
+
+:where([data-litellm-admin]) .portal-admin-dialog-actions.end {
+  justify-content: flex-end;
+}
+
+@media (max-width: 1080px) {
+  :where([data-litellm-admin]) .portal-admin-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 0;
+    background: var(--fw-color-surface);
+  }
+
+  :where([data-litellm-admin]) .portal-admin-metrics > div:nth-child(3) {
+    border-left: 0;
+    border-top: 1px solid var(--portal-line);
+  }
+
+  :where([data-litellm-admin]) .portal-admin-metrics > div:nth-child(4) {
+    border-top: 1px solid var(--portal-line);
+  }
+}
+
+@media (max-width: 760px) {
+  :where([data-litellm-admin]) .portal-admin-heading {
+    align-items: start;
+    grid-template-columns: 1fr;
+    border-bottom: 0;
+    padding-block: var(--fw-space-6);
+  }
+
+  :where([data-litellm-admin]) .portal-admin-source {
+    align-items: flex-start;
+    justify-items: start;
+  }
+
+  :where([data-litellm-admin]) .portal-admin-section-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  :where([data-litellm-admin]) .portal-admin-sections {
+    width: 100%;
+  }
+
+  :where([data-litellm-admin]) .portal-admin-metrics {
+    grid-template-columns: 1fr;
+    border: 0;
+    background: var(--fw-color-surface);
+  }
+
+  :where([data-litellm-admin]) .portal-admin-metrics > div + div,
+  :where([data-litellm-admin]) .portal-admin-metrics > div:nth-child(3),
+  :where([data-litellm-admin]) .portal-admin-metrics > div:nth-child(4) {
+    border-left: 0;
+    border-top: 1px solid var(--portal-line);
+  }
+
+  :where([data-litellm-admin]) .portal-admin-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  :where([data-litellm-admin]) .portal-admin-search {
+    width: 100%;
+    border: 0;
+    border-bottom: var(--fw-border-width) solid var(--fw-color-border);
+    background: transparent;
+    min-height: var(--fw-control-height);
+  }
+
+  :where([data-litellm-admin]) .portal-admin-usage-filters,
+  :where([data-litellm-admin]) .portal-admin-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  :where([data-litellm-admin]) .portal-admin-dialog-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  :where([data-litellm-admin]) .portal-admin-dialog,
+  :where([data-litellm-admin]) .portal-admin-dialog.compact {
+    border-bottom: 0;
+    max-height: calc(100vh - 56px);
+    width: 100%;
+  }
+
+  :where([data-litellm-admin]) .portal-admin-dialog-actions,
+  :where([data-litellm-admin]) .portal-admin-dialog-actions > div {
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+}:where([data-litellm-admin]) .portal-admin-model-field {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+:where([data-litellm-admin]) .portal-admin-model-field > legend {
+  font-size: var(--portal-type-ui);
+  font-weight: var(--fw-weight-strong);
+  margin-bottom: var(--portal-space-3);
+}
+:where([data-litellm-admin]) .portal-admin-scope,
+:where([data-litellm-admin]) .portal-admin-help {
+  color: var(--portal-muted);
+  font-size: var(--portal-type-ui);
+  line-height: 1.6;
+  margin: var(--portal-space-2) 0;
+}
+
+:where([data-litellm-admin]) .portal-admin-help {
+  padding-inline: var(--portal-space-4);
+}
+
+:where([data-litellm-admin]) .portal-admin-model-picker-summary {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--portal-space-3);
+}
+
+:where([data-litellm-admin]) .portal-admin-disclosure {
+  border: 1px solid var(--portal-line);
+  padding: var(--portal-space-3);
+}
+
+:where([data-litellm-admin]) .portal-admin-disclosure > summary {
+  cursor: pointer;
+  font-size: var(--portal-type-ui);
+  font-weight: var(--fw-weight-strong);
+  min-height: 28px;
+}
+
+:where([data-litellm-admin]) .portal-admin-disclosure[open] > summary {
+  margin-bottom: var(--portal-space-4);
+}
+
+:where([data-litellm-admin]) .portal-admin-model-picker {
+  display: grid;
+  gap: var(--portal-space-3);
+  min-width: 0;
+}
+
+:where([data-litellm-admin]) .portal-admin-model-options {
+  border: 1px solid var(--portal-line);
+  display: grid;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: var(--portal-space-3);
+}
+
+:where([data-litellm-admin]) .portal-admin-model-options > label {
+  align-items: start;
+  display: flex;
+  gap: var(--portal-space-3);
+  padding: var(--portal-space-2);
+}
+
+:where([data-litellm-admin]) .portal-admin-model-options small {
+  color: var(--portal-muted);
+  display: block;
+  overflow-wrap: anywhere;
+}

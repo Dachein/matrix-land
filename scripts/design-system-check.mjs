@@ -92,6 +92,7 @@ export function checkDesignSystem(root = process.cwd()) {
   inspectFocusDirectory("src/portal");
   inspectFocusDirectory("apps/portal/src");
   inspectFocusDirectory("apps/mate-preview/src");
+  inspectFocusDirectory("packages/admin-litellm/src/ui");
   problems.push(...inspectFocusCss(readFileSync(resolve(root, "packages/installer/ui/style.css"), "utf8"), "packages/installer/ui/style.css"));
   for (const name of ["Button", "FormField", "SegmentedControl", "ModalShell", "FeedbackNotice", "Presence", "PageHeading", "SearchField", "EmptyState", "ResourceMark"]) {
     const file = `src/portal/components/${name}.tsx`;

@@ -4,7 +4,7 @@ import type {PluginContext,AllocationsPorts,UsagePorts} from './ports.ts';
 export type {PluginContext,AllocationsPorts,UsagePorts} from './ports.ts';
 
 export const liteLlmAdminManifest = {
-  id: 'litellm', version: '0.1.0', apiVersion: 1,
+  id: 'litellm', version: '0.2.0', apiVersion: 1,
   apiBase: '/api/admin/plugins/litellm/v1',
   requiredModule: 'models', requiredRole: 'admin',
   capabilities: ['tokens:read','tokens:manage','allocations:manage','usage:read','usage:export'],

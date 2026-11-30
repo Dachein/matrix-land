@@ -4,6 +4,7 @@ import { HttpError, requireDb } from '../http.ts';
 import { body, requestKey } from './service.ts';
 import { requireSourceModule } from './sources.ts';
 import {deliveryVerification} from './verificationEvidence.ts';
+import {completedExecutionEvidence} from './executionEvidence.ts';
 
 type Row = { id: string; task_id: string; signal_id: string; revision: number; kind: Exclude<DeliveryState,'draft'>; delivery_id: string; payload_json: string; input_json: string; actor_kind: string; created_at: string };
 type Dependencies = {
@@ -23,12 +24,15 @@ export function createImprovementDeliveriesApi(deps: Dependencies) {
   async function head(db: D1Database, taskId: string) {
     return db.prepare('SELECT * FROM improvement_delivery_events WHERE task_id=? ORDER BY revision DESC LIMIT 1').bind(taskId).first<Row>();
   }
-  async function run(context: PagesContext, reference: DeliveryReport['run']): Promise<DeliveryRun | null> {
+  async function run(context: PagesContext, db: D1Database, author: string, taskId: string, report: DeliveryReport): Promise<DeliveryRun | null> {
+    const reference = report.run;
     if (!reference) return null;
     requireSourceModule(context,{kind:'agent_run',...reference});
     if (!deps.readRun) throw new HttpError(503,'delivery_runtime_unavailable');
+    const proof = report.executionId ? await completedExecutionEvidence(db,author,taskId,report.executionId,reference) : undefined;
     const value = await deps.readRun(context,reference);
     if (value.id !== reference.runId || value.taskId !== reference.taskId || typeof value.status !== 'string') throw new HttpError(502,'delivery_runtime_invalid');
+    if (proof && (value.releaseId !== proof.releaseId || value.status !== 'completed')) throw new HttpError(409,'delivery_execution_changed');
     return { id: reference.runId, taskId: reference.taskId, status: value.status,
       ...(typeof value.releaseId === 'string' ? {releaseId:value.releaseId} : {}),
       ...(typeof value.completedAt === 'string' ? {completedAt:value.completedAt} : {}) };
@@ -58,14 +62,14 @@ export function createImprovementDeliveriesApi(deps: Dependencies) {
     if ('report' in data) {
       if (latest && !['rejected','reopened'].includes(latest.kind)) throw new HttpError(409,'delivery_review_required');
       const verification=await deliveryVerification(db,user.id,task.id,data.report.verification);
-      payload = {report:data.report,run:await run(context,data.report.run),verification:verification.evidence};
+      payload = {report:data.report,run:await run(context,db,user.id,task.id,data.report),verification:verification.evidence};
     } else {
       if (!latest || latest.delivery_id !== data.deliveryId) throw new HttpError(409,'delivery_changed');
       if (data.decision === 'reopened' ? latest.kind !== 'accepted' : latest.kind !== 'submitted') throw new HttpError(409,'delivery_state_conflict');
       if (data.decision === 'accepted') {
         const report = (JSON.parse(latest.payload_json) as {report:DeliveryReport}).report;
         if (report.checks.some(check => check.outcome !== 'passed')) throw new HttpError(409,'delivery_checks_incomplete');
-        const currentRun = await run(context,report.run);
+        const currentRun = await run(context,db,user.id,task.id,report);
         if (currentRun && currentRun.status !== 'completed') throw new HttpError(409,'delivery_run_incomplete');
         verifiedRun = currentRun;
         const verification=await deliveryVerification(db,user.id,task.id,report.verification);
@@ -106,7 +110,7 @@ export function createImprovementDeliveriesApi(deps: Dependencies) {
       if (row) {
         const {report} = JSON.parse(row.payload_json) as {report:DeliveryReport};
         let current: DeliveryRun | null = null, available = true;
-        try { current = await run(context,report.run); } catch { available = false; }
+        try { current = await run(context,db,user.id,task.id,report); } catch { available = false; }
         let verification:Awaited<ReturnType<typeof deliveryVerification>>['evidence']=null,verificationAvailable=true,verificationCurrent=false;
         try{const observed=await deliveryVerification(db,user.id,task.id,report.verification);verification=observed.evidence;verificationCurrent=observed.current;}catch{verificationAvailable=false;}
         delivery = {id:row.id,report,createdAt:row.created_at,actorKind:row.actor_kind,run:current,runAvailable:available,verification,verificationAvailable,verificationCurrent};

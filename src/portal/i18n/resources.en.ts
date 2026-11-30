@@ -285,6 +285,7 @@ export const en: TranslationResource = {
   "map.relation.has_acceptance": "Has human acceptance",
   "map.relation.accepts_delivery": "Accepts delivery report",
   "map.relation.uses_acceptance": "Records this acceptance",
+  "map.relation.uses_run": "Uses this Agent run",
   "map.relation.checks_candidate": "Cites candidate verification",
   "map.relation.has_verification": "Has candidate verification",
   "map.relation.recurs_after": "Reported again after this observation",

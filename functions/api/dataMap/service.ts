@@ -10,6 +10,7 @@ import {createKnowledgeMapSource,type KnowledgeMapReader} from './knowledge.ts';
 import {improvementEvidenceSource} from './improvementEvidence.ts';
 import {readReleaseRecurrence} from '../../../src/shared/improvementRelease.ts';
 import {readReleaseRecurrences} from '../improvements/releaseRecurrences.ts';
+import {completedExecutionEvidence} from '../improvements/executionEvidence.ts';
 
 type Row=Record<string,unknown>;
 type Deps<User extends {id:string}>={resolveCurrentUser(context:PagesContext):Promise<User>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>;allowOntology?:boolean;allowImprovementEvidence?:boolean;readRelease?(context:PagesContext,user:User,appId:string,deploymentId:string):Promise<unknown>;readPortalRelease?(context:PagesContext,deploymentId:string):Promise<unknown>;knowledge?:KnowledgeMapReader};
@@ -139,6 +140,14 @@ export function createDataMapApi<User extends {id:string}>(deps:Deps<User>){
      const accepted=reference.kind==='improvement_acceptance';
      await link({kind:'task',id:item.taskId},accepted?'has_acceptance':'has_delivery',true);
      if(accepted)await link({kind:'improvement_delivery',id:item.deliveryId},'accepts_delivery');
+     if(!accepted&&item.executionId){
+      try{
+       const {run,releaseId}=await completedExecutionEvidence(db,user.id,item.taskId,item.executionId,JSON.parse(item.executionRun??'null'));
+       const source=await read(context,user.id,{kind:'run',id:run.runId,parentId:run.taskId,agentId:run.mateId});
+       if(source.raw.taskId!==run.taskId||source.raw.releaseId!==releaseId||source.raw.status!=='completed')throw new HttpError(502,'data_map_evidence_invalid');
+       connect(source.node,'uses_run');
+      }catch(error){if(!(error instanceof HttpError&&[403,404].includes(error.status)))result.incomplete=true;}
+     }
      try{
       const verification=await improvementEvidenceSource(db,user.id).referencedVerification(item);
       if(verification)connect(verification,'checks_candidate');

@@ -20,5 +20,5 @@ export const executionZhCN={
   modelUsage:'已准入模型请求',toolUsage:'已准入工具调用',summary:'Agent 报告',summaryTruncated:'当前显示 Agent 报告的前 8,000 个字符。',failures:'失败代码',approvals:'待批准操作',run:'运行引用',task:'任务引用',
   noRuns:'尚未授权执行。',newAttempt:'授权下一次执行',active:'请先处理最新一次执行，再授权新的任务。',
   attach:'在交付报告中引用此运行',attached:'可在下方交付表单中引用该运行，请核实证据后提交。',
-  useSuggested:'关联所选执行',suggestedHelp:'将所选运行作为引用，保留已填写的报告和检查结果；关联运行不会将任何检查标为通过。'
+  useSuggested:'用所选执行起草交付',suggestedHelp:'关联此次运行，并用 Agent 报告填入空白摘要。请核对证据，再填写每项检查的结果。'
 } as const;

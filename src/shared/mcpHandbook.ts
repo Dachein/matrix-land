@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.15.0";
+export const WORKSPACE_MCP_VERSION = "4.16.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -637,6 +637,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 ];
 
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
+  {version:"4.16.0",releasedAt:"2026-12-01",changes:["A delivery can identify the exact completed improvement execution and pinned Agent release. With both read scopes and current Runtime access, data_map_read connects the delivery to its run."],changesZh:["交付可绑定确切的已完成执行与 Agent 发布版本。具有两项读取授权和当前 Runtime 访问权时，可用 data_map_read 从交付追溯对应运行。"]},
   {version:"4.15.0",releasedAt:"2026-11-30",changes:["Read a recurrence's exact historical observation with improvement_read release_origin. Published Agents can opt in to read private improvement records using the invoking user's permissions."],changesZh:["用 improvement_read 的 release_origin 读取复发对应的历史发布观察。已发布的 Agent 可单独启用改进事项读取能力，沿用调用用户的权限。"]},
   {version:"4.12.0",releasedAt:"2026-11-30",changes:["Read Portal and App observations and their feedback windows under the improvement read scope. Portal observations are also linked from feedback and tasks through data_map_read with both read scopes."],changesZh:["通过改进读权限查看 Portal 与应用的发布观察及后续反馈时段。同时授予数据地图和改进事项读权限后，可从反馈和任务追到 Portal 观察。"]},
   {version:"4.13.0",releasedAt:"2026-11-30",changes:["Follow release observations to the recorded acceptance, delivery and candidate verification through data_map_read with both read scopes."],changesZh:["同时授予数据地图和改进事项读权限后，可用 data_map_read 从发布观察追溯对应验收、交付和候选验证。"]},

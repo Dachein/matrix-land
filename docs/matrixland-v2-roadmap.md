@@ -655,3 +655,15 @@ core `0014_ontology_reverse_dependencies.sql` 从已发布定义回填固定版�
 2026-11-30，[PR #29](https://github.com/Dachein/matrix-land/pull/29) 在提交 `37f92274d92a5e81da446d0d263b066190dfd738` 的 [push](https://github.com/Dachein/matrix-land/actions/runs/46400251146) 和 [pull request](https://github.com/Dachein/matrix-land/actions/runs/46400262167) 检查通过后合入。本地全量测试 2,546 项、类型检查、构建及设计系统检查通过。
 
 试用工作台已部署 `d4f17713ec1ca053cc8e85cfaecb79ff6f30c345`。101 项发布核验通过，线上入口及 4 个相关资源与发布构建一致。已部署页面使用测试工作区数据复跑 8 项响应式用例，覆盖首屏重排、菜单定位和侧栏交互。
+
+## E3 管理插件的工作区安装
+
+LiteLLM 管理和 Microsoft Entra ID 随工作台提供。管理员可在「管理插件」中分别安装、卸载、启用和停用，填写原因并确认。已有部署继承原有状态与操作历史。重装后显示已安装并保持停用，启用前需满足现有连接条件。
+
+Core `0015_admin_plugin_registration.sql` 与 Auth `0004_entra_plugin_registration.sql` 在原审计记录上增加安装状态和操作类型。移除 LiteLLM 插件会停止其新管理请求，已配置的模型调用与用户自助权限沿用各自的准入。移除已配置且启用的 Entra 插件，需要近期邮箱验证码登录，并在同一数据库事务中撤销未完成的 OAuth 授权。现有会话、账号绑定和提供方配置保留。
+
+本地 52 项专项测试通过，覆盖旧记录迁移、重复请求、旧管理路由、邮箱兜底和撤销失败回滚。Chromium 英文桌面和 WebKit 中文窄屏使用测试 SQLite、真实 Portal 和 Auth 实现，走通卸载、重装、确认及刷新后核对。Core 15 项及 Auth 4 项迁移在空库的完整性与外键检查通过。
+
+2026-11-30，[PR #30](https://github.com/Dachein/matrix-land/pull/30) 在提交 `72d10ed844e33eaf64594bb3974352013ccf1e06` 的 [push](https://github.com/Dachein/matrix-land/actions/runs/46401850455) 和 [pull request](https://github.com/Dachein/matrix-land/actions/runs/46401900119) 检查通过后合入。CI 的 2,543 项测试、类型检查、构建及部署产物核验通过。
+
+试用工作台已部署 `71cb2f284f095c8ca39c7010b18063562e663b00`。105 项线上核验通过，包含两张表的安装字段和约束、旧宿主启停保护、匿名安装管理请求返回 401 和现行 Portal 资源比对。生产插件记录为 0。独立部署和真实提供方端到端验收继续推进。

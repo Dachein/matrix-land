@@ -394,6 +394,7 @@ export function AppsProductDetailModal({
     setEditingTab("review");
   }
 
+  const usesNestedScroll = activeTab === "config" || activeTab === "history";
   const showTargetedAccessLayout = activeTab === "config" && isTargetedAccessMode;
   const isPublishing = marketSubmittingId === product.id;
   const publishSaveDisabled = app ? !appDraft.coverImageUrl.trim() : skill ? !skillDraft.coverImageUrl.trim() : false;
@@ -404,7 +405,7 @@ export function AppsProductDetailModal({
   return (
     <ModalShell
       ariaLabel={t("apps.detail.aria", { name: product.name })}
-      modalClassName={`profileModal assetReviewModal appsDetailModal${showTargetedAccessLayout ? " withAccessPicker" : ""}`}
+      modalClassName={`profileModal assetReviewModal appsDetailModal${usesNestedScroll ? " withNestedScroll" : ""}${showTargetedAccessLayout ? " withAccessPicker" : ""}`}
       onClose={onClose}
       overlayClassName="profileModalOverlay assetReviewOverlay"
     >

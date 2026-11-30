@@ -1,4 +1,4 @@
-import type {OntologyDefinition,OntologyDetail,OntologyPage,OntologyVersion,RecordIssue,OntologySourceCatalog,OntologyRecordPage,OntologyRecordDetail,OntologyRelationPage,OntologyDependentsPage} from '../../shared/ontology';
+import type {OntologyDefinition,OntologyDetail,OntologyPage,OntologyVersion,RecordIssue,OntologySourceCatalog,OntologyRecordPage,OntologyRecordDetail,OntologyRelationPage,OntologyDependentsPage,OntologyIncomingPage,OntologyReferrerPage} from '../../shared/ontology';
 export class OntologyError extends Error {
  readonly status:number;
  readonly code:string;
@@ -6,6 +6,8 @@ export class OntologyError extends Error {
 }
 async function request<T>(path:string,init:RequestInit={}):Promise<T>{const response=await fetch('/api/ontology'+path,{credentials:'same-origin',...init});const body=await response.json();if(!response.ok)throw new OntologyError(response.status,body&&typeof body==='object'&&'error'in body?String(body.error):'ontology_request_failed');return body as T;}
 export const ontologyClient={
+ incoming:(key:string,version:number,type:string,id:string,after?:string,signal?:AbortSignal)=>request<OntologyIncomingPage>('/'+encodeURIComponent(key)+'/incoming?'+new URLSearchParams({version:String(version),type,id,...after?{after}:{}}),{signal}),
+ referrers:(key:string,version:number,type:string,id:string,source:{modelKey:string;version:number;relation:string},after?:string,signal?:AbortSignal)=>request<OntologyReferrerPage>('/'+encodeURIComponent(key)+'/referrers?'+new URLSearchParams({version:String(version),type,id,source:source.modelKey,sourceVersion:String(source.version),relation:source.relation,...after?{after}:{}}),{signal}),
  dependents:(key:string,version:number,after?:string,signal?:AbortSignal)=>request<OntologyDependentsPage>('/'+encodeURIComponent(key)+'/dependents?'+new URLSearchParams({version:String(version),...after?{after}:{}}),{signal}),
  related:(key:string,version:number,relation:string,id:string,after?:string,signal?:AbortSignal)=>request<OntologyRelationPage>('/'+encodeURIComponent(key)+'/related?'+new URLSearchParams({version:String(version),relation,id,...after?{after}:{}}),{signal}),
  catalog:(app:string,signal?:AbortSignal)=>request<OntologySourceCatalog>('/sources/catalog?'+new URLSearchParams({app}),{signal}),

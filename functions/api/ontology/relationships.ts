@@ -4,11 +4,12 @@ import {HttpError} from '../http.ts';
 import {sameBinding,type createOntologySourceClient} from './sourceApp.ts';
 import {assertDatasetMapping,mapSourceRecord} from './mapping.ts';
 import {decodeRecordCursor,encodeRecordCursor} from './recordCursor.ts';
+import {relationshipContext} from './input.ts';
 
 /** Resolve only the selected edge. Neither a contract nor a source record grants target access. */
 export async function readOntologyRelationship(input:{context:PagesContext;userId:string;revision:OntologyVersion;target:OntologyVersion;relationKey:string;id:string;after:string|null;source:ReturnType<typeof createOntologySourceClient>}):Promise<OntologyRelationPage>{
  const {revision,target,relationKey,id,after,source,userId}=input;
- const context:PagesContext={...input.context,request:new Request(input.context.request,{signal:AbortSignal.any([input.context.request.signal,AbortSignal.timeout(25000)])}) as PagesContext['request']};
+ const context=relationshipContext(input.context);
  const definition=revision.definition,relation=definition.relations.find(r=>r.key===relationKey)!;
  const from=definition.types.find(t=>t.key===relation.fromType)!,to=target.definition.types.find(t=>t.key===relation.toType);
  if(!to)throw new HttpError(409,'ontology_relation_target_invalid');

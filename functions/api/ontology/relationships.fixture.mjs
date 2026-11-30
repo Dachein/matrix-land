@@ -14,6 +14,7 @@ export async function relationshipFixture(t){
  for(let i=0;i<8;i++)accounts.sql.prepare('INSERT INTO customers VALUES(?,?,?,?)').run('target_'+i,'Account '+i,i<5?'bob':'alice','hidden field');
  const references=new Map([['a',['target_0','target_1','target_2','target_3','target_4','target_5','target_6','target_7','target_7']],['c',['a']]]);
  const get=crm.readers.customers.get;crm.readers.customers.get=async(ctx,id)=>{const row=await get(ctx,id);return row?{...row,related_ids:references.get(id)??[]}:null;};
+ const list=crm.readers.customers.list;crm.readers.customers.list=async(ctx,input)=>{const page=await list(ctx,input);return {...page,records:page.records.map(row=>({...row,related_ids:references.get(row.customer_id)??[]}))};};
  const db=new TestD1('schemas/core/0007_ontology_contracts.sql');t.after(()=>db.database.close());
  db.database.exec("CREATE TABLE users(id TEXT PRIMARY KEY);INSERT INTO users VALUES('alice'),('bob');");
  const env={DB:db,APPS_JWT_SECRET:'relationship-cursor-material-at-least-32-characters',WORKSPACE_MODULES_JSON:'["studio"]',APPS_ORG_ID:'org',APPS_WORKER_URL:'https://apps.test',AUTH_WORKER_URL:'https://auth.test',PORTAL_AUTH_SERVICE_TOKEN:'fixture-service'};

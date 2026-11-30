@@ -6,6 +6,7 @@ import {Button} from '../../../../src/portal/components/Button';
 import {FeedbackNotice} from '../../../../src/portal/components/FeedbackNotice';
 import {useI18n} from '../../../../src/portal/i18n';
 import {OntologyRelatedRecords} from './OntologyRelatedRecords';
+import {OntologyIncomingRecords} from './OntologyIncomingRecords';
 
 type RecordLoad = {request:string; detail:OntologyDetail; record:OntologyRecordDetail}
   | {request:string; error:unknown};
@@ -61,6 +62,10 @@ export function OntologyRecordExplorer({rootDetail,typeKey,id,onClose,onFailure}
     });
     setRevision(value => value+1);
   }
+  function onRelationFailure(error:unknown) {
+    setLoad({request,error});
+    failure.current();
+  }
 
   const type = current && 'detail' in current
     ? current.detail.revision.definition.types.find(item => item.key === active.typeKey)
@@ -85,10 +90,8 @@ export function OntologyRecordExplorer({rootDetail,typeKey,id,onClose,onFailure}
       <dl>{type.properties.map(property=><div key={property.key}>
         <dt>{property.label}</dt><dd className="ontology-record-value">{format(current.record.record[property.key])}</dd>
       </div>)}</dl>
-      <OntologyRelatedRecords key={request} detail={current.detail} source={active} onOpen={open} onFailure={error=>{
-        setLoad({request,error});
-        failure.current();
-      }}/>
+      <OntologyRelatedRecords key={request} detail={current.detail} source={active} onOpen={open} onFailure={onRelationFailure}/>
+      <OntologyIncomingRecords key={'incoming:'+request} anchor={active} onOpen={open} onFailure={onRelationFailure}/>
     </>}
   </section>;
 }

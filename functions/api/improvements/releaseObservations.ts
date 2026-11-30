@@ -8,6 +8,7 @@ import {readPortalReleaseEvidence} from './portalReleaseSource.ts';
 type Dependencies = {
   resolveCurrentUser(context: PagesContext): Promise<ReleaseReaderUser>;
   readRelease: typeof readAppReleaseEvidence;
+  readPortalRelease?: typeof readPortalReleaseEvidence;
 };
 
 type Row = {
@@ -80,7 +81,7 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
   }
 
   async function readRelease(context: PagesContext, user: ReleaseReaderUser, appId: string | null, deploymentId?: string) {
-    if (appId === null) return readPortalReleaseEvidence(context, deploymentId);
+    if (appId === null) return (deps.readPortalRelease ?? readPortalReleaseEvidence)(context, deploymentId);
     const parsed = appReleaseEvidenceSchema.safeParse(await deps.readRelease(context, user, appId, deploymentId));
     if (!parsed.success || parsed.data.appId !== appId || (deploymentId ? parsed.data.deploymentId !== deploymentId : parsed.data.status !== 'published')) throw new HttpError(502, 'release_source_invalid');
     return parsed.data;
@@ -111,7 +112,24 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
     return current;
   }
 
+  async function readObservationFollowUps(context: PagesContext, signalId: string, observationId: string) {
+    const {user, db, task} = await owned(context, signalId);
+    if (task.merged) throw new HttpError(404, 'release_follow_ups_not_found');
+    const row = await db.prepare(`
+      SELECT r.*, a.delivery_id, a.revision AS acceptance_revision FROM improvement_release_observations r
+      JOIN improvement_delivery_events a ON a.id=r.acceptance_id AND a.task_id=r.task_id AND a.kind='accepted'
+      WHERE r.id=? AND r.task_id=? AND r.author_user_id=?
+    `).bind(observationId, task.id, user.id).first<Row>();
+    if (!row) throw new HttpError(404, 'release_follow_ups_not_found');
+    const entry = observation(row);
+    const current = await verifyObservedRelease(context, user, task.appId, entry);
+    const followUps = await readFollowUps(db, user.id, signalId, task.id, entry);
+    if (!followUps) throw new HttpError(404, 'release_follow_ups_not_found');
+    return {observation:entry, currentReleaseStatus:current.status, followUps};
+  }
+
   return {
+    readObservationFollowUps,
     async currentRelease(context: PagesContext, signalId: string) {
       const {user, db, task} = await owned(context, signalId);
       const acceptance = await head(db, task.id);
@@ -143,19 +161,7 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
     },
 
     async followUps(context: PagesContext, signalId: string, observationId: string) {
-      const {user, db, task} = await owned(context, signalId);
-      if (task.merged) throw new HttpError(404, 'release_follow_ups_not_found');
-      const row = await db.prepare(`
-        SELECT r.*, a.delivery_id, a.revision AS acceptance_revision FROM improvement_release_observations r
-        JOIN improvement_delivery_events a ON a.id=r.acceptance_id AND a.task_id=r.task_id AND a.kind='accepted'
-        WHERE r.id=? AND r.task_id=? AND r.author_user_id=?
-      `).bind(observationId, task.id, user.id).first<Row>();
-      if (!row) throw new HttpError(404, 'release_follow_ups_not_found');
-      const entry = observation(row);
-      await verifyObservedRelease(context, user, task.appId, entry);
-      const followUps = await readFollowUps(db, user.id, signalId, task.id, entry);
-      if (!followUps) throw new HttpError(404, 'release_follow_ups_not_found');
-      return followUps;
+      return (await readObservationFollowUps(context, signalId, observationId)).followUps;
     },
 
     async submit(context: PagesContext, signalId: string) {

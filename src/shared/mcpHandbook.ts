@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.11.0";
+export const WORKSPACE_MCP_VERSION = "4.12.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -439,6 +439,7 @@ const CAPABILITY_PACKS: Array<Omit<McpHandbookCapabilityPack, "count">> = [
 const INSTALLATION_CHECK_TOOL_NAMES = new Set(["ping_who_am_i"]);
 
 export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
+  {id:"agent-release-observations",title:"Release observations for Agents",titleZh:"Agent 读取发布观察",description:"Call improvement_read with release_observations and the private report id. Use release_follow_ups with that report id and an observationId to recheck a release and read its feedback window. Review the reports before interpreting recurrence.",descriptionZh:"用私有反馈 ID 调用 improvement_read 的 release_observations。传入该反馈 ID 与 observationId 调用 release_follow_ups，重新核对部署并查看对应时段的后续反馈。复发情况需要核对反馈。"},
   {id:"ontology-contracts",title:"Versioned business models",titleZh:"版本化业务模型",description:"Read source-authorized type, property, relationship and unbound action contracts. Validate record shape against an explicit immutable version.",descriptionZh:"读取来源权限约束的类型、字段、关系及未绑定动作契约，按指定的不可覆盖版本校验记录结构。"},
   {id:"data-map-read",title:"Authorized object discovery",titleZh:"授权对象发现",description:"Opt in to read bounded, paginated object metadata and currently authorized relationships. No action execution or implicit access expansion.",descriptionZh:"按需授权读取有界、分页的对象摘要与当前有权访问的关系，不执行动作或隐式扩大访问权限。"},
   {id:"private-improvement-feedback",title:"Traceable Agent feedback",titleZh:"可追溯的 Agent 反馈",description:"Dedicated improvement scopes let authorized Agents submit private feedback, draft acceptance criteria and consolidate duplicates without executing changes.",descriptionZh:"独立的改进事项权限允许 Agent 提交私有反馈、制定验收标准并归并重复事项，不触发变更执行。"},
@@ -634,6 +635,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 ];
 
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
+  {version:"4.12.0",releasedAt:"2026-11-30",changes:["Read Portal and App observations and their feedback windows under the improvement read scope. Portal observations are also linked from feedback and tasks through data_map_read with both read scopes."],changesZh:["通过改进读权限查看 Portal 与应用的发布观察及后续反馈时段。同时授予数据地图和改进事项读权限后，可从反馈和任务追到 Portal 观察。"]},
   {version:"4.11.0",releasedAt:"2026-11-30",changes:["Use improvement_read executions to locate an admitted Runtime task, then mate_call collaboration to read its coordinator, worker summaries and shared budget under current access."],changesZh:["用 improvement_read 的 executions 查找已准入的 Runtime 任务，再用 mate_call 的 collaboration 按当前权限查看协调者、执行者摘要和共享预算。"]},
   {version:"4.10.0",releasedAt:"2026-11-30",changes:["ontology_read adds dependents to find authorized models and historical versions that explicitly reference a given version."],changesZh:["ontology_read 新增 dependents，查询有权查看且显式引用指定版本的模型与历史版本。"]},
   {version:"4.9.0",releasedAt:"2026-11-30",changes:["Submit a private Worker candidate and share its review link. With improvement_read, read confirmed cases and platform results for the user’s task. The user controls execution and acceptance."],changesZh:["提交私有 Worker 候选包并分享审阅链接。通过 improvement_read 查看本人任务的已确认用例及平台结果。执行和验收由用户决定。"]},

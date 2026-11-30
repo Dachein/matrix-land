@@ -4,6 +4,16 @@ import { deliveryInputSchema } from '../../../../src/shared/improvementDelivery.
 import { verificationCandidateSchema } from '../../../../src/shared/improvementVerification.ts';
 const id = {type:'string',pattern:'^[a-f0-9-]{36}$'};
 export const improvementToolDefinitions: McpToolDefinition[] = [
+  {
+    name:'improvement_release_observations',
+    description:'List release observations for a private improvement report. The newest observation on the page has a current release status and a follow-up window. Remaining entries record historical release metadata. Outcomes are observations supplied by the user.',
+    inputSchema:{type:'object',required:['id'],properties:{id,before:{type:'integer',minimum:1,maximum:Number.MAX_SAFE_INTEGER}}}
+  },
+  {
+    name:'improvement_release_follow_ups',
+    description:'Check a selected release observation and read feedback received during its window. Supply the improvement report id and observationId from release_observations. Review feedback before drawing a conclusion about recurrence.',
+    inputSchema:{type:'object',required:['id','observationId'],properties:{id,observationId:id}}
+  },
   {name:'improvement_verifications',description:'Read the current confirmed cases and paginated candidate and reservation metadata for a private task. Candidate source is omitted.',inputSchema:{type:'object',required:['id'],properties:{id,before:id,candidateBefore:id,suiteBefore:{type:'integer',minimum:1,maximum:1001}}}},
   {name:'improvement_verification_result',description:'Read the platform result for a reservation previously confirmed by the user. Use its candidate SHA-256 and request ID when including evidence in a delivery report.',inputSchema:{type:'object',required:['id','requestId'],properties:{id,requestId:id}}},
   {name:'improvement_submit_candidate',description:'Save a bundled JavaScript Worker candidate on a private draft task. Reuse the idempotency key on retry. The user can inspect it in Improvements and separately confirm execution.',inputSchema:{type:'object',required:['id','idempotencyKey','candidate'],properties:{

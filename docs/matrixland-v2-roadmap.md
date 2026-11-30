@@ -741,3 +741,11 @@ Portal `/incoming` 和 `/referrers` 读取接口与 MCP `ontology_data_read` 的
 安装器和发布观察的 31 项专项测试通过。测试覆盖上传响应丢失、线上标识不匹配、旧版部署未登记、别名域名、跨安装读权限、版本替换及数据地图关联。已有 App 发布观察使用原有 Apps 台账。工作区观察目前在 Portal 数据地图中可见，真实账号的工作区反馈、交付和效果核对仍待验收。
 
 2026-11-30，GitHub 两项检查与本地 2,578 项代码测试通过。试用环境部署 `741d6d62368341d76467ff03c520f2c00c2d9d3f` 并写入首条 Portal 发布凭据。129 项线上核验确认 Core 0020、历史保护、正式域名标识、提供方部署 ID 与准备发布的制品摘要一致。原生 Workers 测试验证静态资源绑定、D1 凭据和别名拒绝。Chromium 英文桌面与 WebKit 320px 中文页面用隔离测试数据走通工作区观察及数据地图。通用线上响应式测试有两次 WebKit 资源加载超时，两个用例分别连续通过 4 次和 3 次，全套串行复测 24 项通过。 [PR #39](https://github.com/Dachein/matrix-land/pull/39)
+
+## C2/D1 Agent 读取发布观察
+
+Workspace MCP 4.12 的 `improvement_read` 可以用 `release_observations` 与反馈 ID 分页读取已记录的工作台或 App 发布观察。每页最新一条提供当前发布状态及后续反馈时段，历史记录保留观察时的发布摘要。按反馈 ID 与 `observationId` 调用 `release_follow_ups` 可重新核对指定部署并查看对应时段。结果提供作者记录的结论、制品摘要、数据地图引用及后续反馈摘要，核对复发时仍需读取对应反馈。
+
+读取沿用 `workspace:improvements:read`、当前作者身份以及安装或 App 权限。通过数据地图定位 Portal 发布观察还需要 `workspace:data-map:read`。MCP Worker 从配置的正式 Portal 读取公开发布标识，核对同一安装的 D1 凭据。其请求只读取固定路径，不传递 OAuth 凭据。一次工具调用中的关系查询共用一次标识读取。手填观察证据原文留在改进中心。
+
+本地测试覆盖签名 OAuth 的授权核对和撤销、已认证 Runtime 工具桥、观察时段、作者与安装隔离、App 当前访问权及无效发布标识。测试使用隔离反馈和发布资料，实际试用账号与云端 Runtime 的贯穿验收待完成。

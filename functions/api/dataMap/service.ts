@@ -1,0 +1,87 @@
+import {objectRef,parseObjectRef, type ObjectRef,type MapObject,type MapDetail,type MapPage} from '../../../src/shared/dataMap.ts';
+import {HttpError,requireDb} from '../http.ts';
+import type {PagesContext} from '../env.ts';
+import {workspaceModulesFromEnv} from '../../../src/shared/workspaceModules.ts';
+
+type Row=Record<string,unknown>;
+type Deps={resolveCurrentUser(context:PagesContext):Promise<{id:string}>; apps(context:PagesContext,path:string):Promise<Row>; run(context:PagesContext,ref:{mateId:string;taskId:string;runId:string}):Promise<Row>};
+const str=(value:unknown)=>typeof value==='string'?value:'';
+function rows(value:unknown):Row[]{if(!Array.isArray(value)||value.some(v=>!v||typeof v!=='object'||Array.isArray(v)))throw new HttpError(502,'data_map_source_invalid');return value;}
+function row(value:unknown):Row {if(!value||typeof value!=='object'||Array.isArray(value))throw new HttpError(502,'data_map_source_invalid');return value as Row;}
+function ref(value:string){try{return parseObjectRef(value);}catch{throw new HttpError(400,'invalid_object_reference');}}
+export function createDataMapApi(deps:Deps){
+ function requireModule(context:PagesContext,kind:string){const needed=kind==='run'?'mate':['app','agent','app_version','agent_version'].includes(kind)?'studio':undefined;if(needed&&!workspaceModulesFromEnv(context.env).includes(needed))throw new HttpError(404,'data_map_module_disabled');}
+ function project(reference:ObjectRef,value:Row):MapObject{
+  if(str(value.id)!==reference.id)throw new HttpError(502,'data_map_source_invalid');
+  return {ref:objectRef(reference),kind:reference.kind,title:(str(value.title)||str(value.name)||str(value.displayName)||str(value.objective)||String(value.version??reference.id)).slice(0,240),status:str(value.status).slice(0,80),source:reference.kind==='run'?'runtime':['feedback','task'].includes(reference.kind)?'core':'apps',observedAt:new Date().toISOString()};
+ }
+ async function read(context:PagesContext,userId:string,reference:ObjectRef):Promise<{node:MapObject;raw:Row}>{
+  requireModule(context,reference.kind);let value:Row;
+  const db=requireDb(context.env.DB);
+  if(reference.kind==='feedback'||reference.kind==='task'){
+   const table=reference.kind==='feedback'?'improvement_signals':'improvement_tasks';
+   const result=await db.prepare(`SELECT * FROM ${table} WHERE id=? AND author_user_id=?`).bind(reference.id,userId).first<Row>();
+   if(!result)throw new HttpError(404,'data_map_object_not_found');value=result;
+  }else if(reference.kind==='run')value=await deps.run(context,{mateId:reference.agentId!,taskId:reference.parentId!,runId:reference.id});
+  else if(reference.kind==='app_version'){
+   const parent=row((await deps.apps(context,`/apps/${reference.parentId}`)).app);
+   const found=rows(parent.deployments).find(v=>v.id===reference.id);if(!found)throw new HttpError(404,'data_map_object_not_found');if(found.appId!==reference.parentId)throw new HttpError(502,'data_map_source_invalid');value=found;
+  }else{
+   const path=reference.kind==='app'?`/apps/${reference.id}`:reference.kind==='agent'?`/mates/${reference.id}`:`/mates/${reference.parentId}/releases/${reference.id}`;
+   value=row((await deps.apps(context,path))[reference.kind==='app'?'app':reference.kind==='agent'?'mate':'release']);
+   if(reference.kind==='agent_version'&&value.mateId!==reference.parentId)throw new HttpError(502,'data_map_source_invalid');
+  }
+  return{node:project(reference,value),raw:value};
+ }
+ return{
+  async list(context:PagesContext):Promise<MapPage>{
+   const user=await deps.resolveCurrentUser(context),url=new URL(context.request.url),kind=url.searchParams.get('kind')??'feedback',cursor=url.searchParams.get('after');
+   if(!['app','agent','feedback','task'].includes(kind))throw new HttpError(400,'data_map_kind_requires_reference');
+   requireModule(context,kind);const typed=kind as 'app'|'agent'|'feedback'|'task';
+   let after='';if(cursor){const parsed=ref(cursor);if(parsed.kind!==kind)throw new HttpError(400,'data_map_invalid_cursor');await read(context,user.id,parsed);after=parsed.id;}
+   let values:Row[];
+   if(kind==='feedback'||kind==='task'){
+    const table=kind==='feedback'?'improvement_signals':'improvement_tasks';
+    values=(await requireDb(context.env.DB).prepare(`SELECT * FROM ${table} WHERE author_user_id=? AND id>? ORDER BY id LIMIT 51`).bind(user.id,after).all<Row>()).results??[];
+   }else{const payload=await deps.apps(context,kind==='app'?'/apps':'/mates');values=rows(payload[kind==='app'?'apps':'mates']).filter(v=>str(v.id)>after).sort((a,b)=>str(a.id)<str(b.id)?-1:1);}
+   const selected=values.slice(0,50).map(v=>project({kind:typed,id:str(v.id)},v));
+   return{schemaVersion:1,objects:selected,nextCursor:values.length>50?selected.at(-1)!.ref:null};
+  },
+  async detail(context:PagesContext,value:string):Promise<MapDetail>{
+   const user=await deps.resolveCurrentUser(context),reference=ref(value),{node,raw}=await read(context,user.id,reference);
+   const result:MapDetail={schemaVersion:1,object:node,neighbors:[],edges:[],incomplete:false};
+   const db=requireDb(context.env.DB);
+   async function link(target:ObjectRef,kind:MapDetail['edges'][number]['kind'],reverse=false){
+    try{const {node:neighbor}=await read(context,user.id,target);if(!result.neighbors.some(n=>n.ref===neighbor.ref))result.neighbors.push(neighbor);result.edges.push({from:reverse?neighbor.ref:node.ref,to:reverse?node.ref:neighbor.ref,kind});}
+    catch(error){if(error instanceof HttpError&&[400,403,404].includes(error.status))return;result.incomplete=true;}
+   }
+   if(reference.kind==='feedback'){
+    const task=await db.prepare('SELECT id FROM improvement_tasks WHERE signal_id=? AND author_user_id=?').bind(reference.id,user.id).first<{id:string}>();if(task)await link({kind:'task',id:task.id},'proposes');
+    if(raw.subject_type==='app'||raw.subject_type==='agent'){try{const target={kind:raw.subject_type,id:str(raw.subject_id)} as ObjectRef;objectRef(target);await link(target,'reports_on');}catch{/* Unverified reporter coordinates are not graph objects. */}}
+    const merge=await db.prepare('SELECT target_signal_id AS id FROM improvement_merges WHERE source_signal_id=? AND author_user_id=?').bind(reference.id,user.id).first<{id:string}>();if(merge)await link({kind:'feedback',id:merge.id},'merged_into');
+    const children=await db.prepare('SELECT source_signal_id AS id FROM improvement_merges WHERE target_signal_id=? AND author_user_id=? ORDER BY id LIMIT 21').bind(reference.id,user.id).all<{id:string}>();
+    if((children.results??[]).length>20)result.incomplete=true;
+    for(const child of (children.results??[]).slice(0,20))await link({kind:'feedback',id:child.id},'merged_into',true);
+    const sources=await db.prepare("SELECT reference_json AS reference FROM improvement_sources WHERE signal_id=? AND author_user_id=? AND kind='agent_run' ORDER BY id LIMIT 4").bind(reference.id,user.id).all<{reference:string}>();
+    if((sources.results??[]).length>3)result.incomplete=true;
+    for(const source of(sources.results??[]).slice(0,3)){const sourceRef=JSON.parse(source.reference);await link({kind:'run',id:sourceRef.runId,parentId:sourceRef.taskId,agentId:sourceRef.mateId},'reports_on');}
+   }else if(reference.kind==='run'){
+    await link({kind:'agent',id:reference.agentId!},'executed_by');
+    if(str(raw.releaseId))await link({kind:'agent_version',id:str(raw.releaseId),parentId:reference.agentId!},'uses_version');
+   }else if(reference.kind==='task')await link({kind:'feedback',id:str(raw.signal_id)},'proposes',true);
+   else if(reference.kind.endsWith('_version'))await link({kind:reference.kind==='app_version'?'app':'agent',id:reference.parentId!},'version_of');
+   else if(reference.kind==='app'||reference.kind==='agent'){
+    try{
+     const versions=reference.kind==='app'?rows(raw.deployments):rows((await deps.apps(context,`/mates/${reference.id}/releases`)).releases);
+     if(versions.length>20)result.incomplete=true;
+     for(const version of versions.slice(0,20)){
+      const kind=reference.kind==='app'?'app_version':'agent_version';
+      if((kind==='app_version'&&version.appId!==reference.id)||(kind==='agent_version'&&version.mateId!==reference.id))throw new HttpError(502,'data_map_source_invalid');
+      const neighbor=project({kind,id:str(version.id),parentId:reference.id},version);result.neighbors.push(neighbor);result.edges.push({from:neighbor.ref,to:node.ref,kind:'version_of'});
+     }
+    }catch{result.incomplete=true;}
+   }
+   return result;
+  }
+ };
+}

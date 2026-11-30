@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Network,
   DatabaseBackup,
   Gauge,
   House,
@@ -364,6 +365,7 @@ export function PortalShell({
               <nav aria-label={t("portal.nav.resources")} className="portal-nav-group">
                 <p className="portal-rail-label">{t("portal.nav.resources")}</p>
                 {visible("models") && <RailButton active={activeNav === "models"} icon={<KeyRound size={16} />} label={t("portal.nav.token")} onClick={() => navigate("models")} onIntent={() => onNavigateIntent?.("models")} />}
+                <RailButton active={activeNav === "data-map"} icon={<Network size={16} />} label={t("map.title")} onClick={() => navigate("data-map")} />
                 <RailButton active={activeNav === "improvements"} icon={<ClipboardCheck size={16} />} label={t("improve.title")} onClick={() => navigate("improvements")} />
                 {visible("studio") && <RailButton active={activeNav === "studio"} icon={<Box size={16} />} label={t("portal.nav.apps")} onClick={() => navigate("studio")} onIntent={() => onNavigateIntent?.("studio")} />}
                 {visible("mate") && <RailButton active={activeNav === "mate"} icon={<Bot size={16} />} label={t("portal.nav.mate")} onClick={() => navigate("mate")} />}

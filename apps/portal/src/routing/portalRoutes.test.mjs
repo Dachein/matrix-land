@@ -25,3 +25,10 @@ it('routes the improvement center without optional modules',()=>{
  assert.equal(portalRoutePath(route),'/improvements');
  assert.equal(navKeyForRoute(route),'improvements');
 });
+
+it('data map route round-trips as an independent workspace destination',()=>{
+ const route={page:'data-map'};
+ assert.deepEqual(parsePortalRoute('/data-map'),route);
+ assert.equal(portalRoutePath(route),'/data-map');
+ assert.equal(navKeyForRoute(route),'data-map');
+});

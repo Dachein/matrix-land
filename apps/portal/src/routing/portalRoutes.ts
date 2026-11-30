@@ -1,7 +1,7 @@
 export type PortalLandingSection = "home" | "discussions";
 export type PortalKnowledgeSection = "my" | "services" | "recent";
 export type PortalAdminSection = "tokens" | "allocations" | "usage";
-export type PortalNavKey = PortalLandingSection | "improvements" | "catalog" | "models" | "studio" | "mate" | "knowledge" | "connections" | "admin" | "admin-users" | "admin-knowledge" | "admin-mcp-connections" | "admin-hub-review" | "admin-backups" | "admin-login-policy";
+export type PortalNavKey = PortalLandingSection | "improvements" | "data-map" | "catalog" | "models" | "studio" | "mate" | "knowledge" | "connections" | "admin" | "admin-users" | "admin-knowledge" | "admin-mcp-connections" | "admin-hub-review" | "admin-backups" | "admin-login-policy";
 export type PortalRoute =
   | { page: "landing"; section: PortalLandingSection }
   | { page: "post"; postId: string }
@@ -14,6 +14,7 @@ export type PortalRoute =
   | { page: "model-status" }
   | { page: "studio" }
   | { page: "improvements" }
+  | { page: "data-map" }
   | { page: "mate"; mateId?: string; conversationId?: string; artifactId?: string }
   | { page: "knowledge"; section: PortalKnowledgeSection }
   | { page: "connections" }
@@ -53,6 +54,7 @@ export function parsePortalRoute(location: string): PortalRoute {
   const resource = path.match(/^\/catalog\/(apps|skills)\/([^/]+)$/);
   if (resource && coordinate(resource[2])) return resource[1] === "apps"
     ? { page: "app", appId: coordinate(resource[2])! } : { page: "skill", skillId: coordinate(resource[2])! };
+  if (path === "/data-map") return { page: "data-map" };
   if (path === "/improvements") return { page: "improvements" };
   if (path === "/studio") return { page: "studio" };
   if (path === "/models") return { page: "models" };
@@ -98,6 +100,7 @@ export function portalRoutePath(route: PortalRoute): string {
     case "skill": return `/catalog/skills/${encodeURIComponent(route.skillId)}`;
     case "models": return "/models";
     case "model-status": return "/models/status";
+    case "data-map": return "/data-map";
     case "improvements": return "/improvements";
     case "studio": return "/studio";
     case "connections": return "/connections";

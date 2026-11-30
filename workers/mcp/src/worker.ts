@@ -294,8 +294,8 @@ function runtimeForumPrincipal(request: Request, write: boolean): Principal {
 
 function runtimeWorkspacePassPrincipal(request: Request): Principal {
   const principal = runtimePrincipal(request, [
-    "workspace:data-map:read",
-  "workspace:improvements:read", "workspace:improvements:write",
+    "workspace:data-map:read", "workspace:ontology:read",
+    "workspace:improvements:read", "workspace:improvements:write",
     "workspace:mail:read", "workspace:mail:write", "workspace:mail:send",
     "workspace:forum:read",
     "workspace:forum:write",
@@ -617,8 +617,8 @@ function oauthProtectedResourceMetadata(request: Request, env: Env) {
     authorization_servers: [(env.AUTH_ISSUER?.trim() || missingConfiguration("AUTH_ISSUER")).replace(/\/+$/, "")],
     bearer_methods_supported: ["header"],
     scopes_supported: [
-      "workspace:data-map:read",
-  "workspace:improvements:read", "workspace:improvements:write",
+      "workspace:data-map:read", "workspace:ontology:read",
+    "workspace:improvements:read", "workspace:improvements:write",
       "workspace:mail:read", "workspace:mail:write", "workspace:mail:send",
       "workspace:forum:read",
       "workspace:forum:write",

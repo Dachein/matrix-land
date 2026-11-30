@@ -1,3 +1,4 @@
+import {PortalOntology} from './PortalOntology';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {dataMapClient as api,DataMapError} from '../../../../src/portal/dataMap/api';
 import {parseObjectRef,type MapPage,type MapDetail} from '../../../../src/shared/dataMap';
@@ -10,6 +11,10 @@ import {useI18n} from '../../../../src/portal/i18n';
 import './dataMap.css';
 
 export function PortalDataMap(){
+ const{t}=useI18n();const[view,setView]=useState<'objects'|'models'>('objects');
+ return <><nav className="data-map-tabs" aria-label={t('map.title')}><Button aria-pressed={view==='objects'} onClick={()=>setView('objects')}>{t('map.title')}</Button><Button aria-pressed={view==='models'} onClick={()=>setView('models')}>{t('ontology.title')}</Button></nav>{view==='objects'?<MapObjects/>:<PortalOntology/>}</>;
+}
+function MapObjects(){
  const{t,locale}=useI18n();
  const[parent,setParent]=useState<string>();
  const[kind,setKind]=useState('feedback'),[page,setPage]=useState<MapPage>(),[selected,setSelected]=useState<string>(),[detail,setDetail]=useState<MapDetail>();

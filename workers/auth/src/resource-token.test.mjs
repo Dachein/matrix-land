@@ -525,7 +525,7 @@ describe("resource token endpoints", () => {
     assert.equal(defaultConsent.status, 200);
     const defaultConsentHtml = await defaultConsent.text();
     assert.match(defaultConsentHtml, /workspace:apps:read/);
-    assert.doesNotMatch(defaultConsentHtml, /workspace:data-map:read|workspace:improvements:/);
+    assert.doesNotMatch(defaultConsentHtml, /workspace:data-map:read|workspace:ontology:read|workspace:improvements:/);
     const mapScopeUrl = new URL(authorizeUrl);
     mapScopeUrl.searchParams.set("scope", "workspace:data-map:read");
     const mapConsent = await worker.fetch(new Request(mapScopeUrl, {

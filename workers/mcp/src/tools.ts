@@ -1,3 +1,4 @@
+import {callOntologyTool} from './execution/ontology.ts';
 import {callDataMapTool} from './execution/dataMap.ts';
 import { callImprovementTool } from './execution/improvements.ts';
 import { callMailRuntime } from "./execution/clients/mail.ts";
@@ -155,6 +156,7 @@ export async function callMcpTool(
   requestId?: string,
   executionContext?: Pick<ExecutionContext, "waitUntil">
 ) {
+  if (['ontology_list','ontology_get','ontology_validate'].includes(name)) return callOntologyTool(name,args,env,principal);
   if (['data_map_schema','data_map_list','data_map_get'].includes(name)) return callDataMapTool(name,args,env,principal);
   if (['improvement_list','improvement_get','improvement_submit','improvement_propose','improvement_merge'].includes(name)) return callImprovementTool(name,args,env,principal,requestId);
   if (isRemovedPublicTool(name)) {

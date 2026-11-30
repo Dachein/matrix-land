@@ -141,6 +141,7 @@ export function mcpOAuthConsentPage(input: { clientName: string; redirectUri: st
   const userName = input.user.name || input.user.email || input.user.id;
   const userInitial = Array.from(userName.trim())[0]?.toUpperCase() || "F";
   const domains = input.scopes.map(scope => ({name: scope, description: ({
+    "workspace:ontology:read": "读取来源应用允许访问的业务模型契约，并校验提交记录的结构",
     "workspace:data-map:read": "读取你有权访问的数据地图摘要与关系",
     "workspace:improvements:read": "读取你的改进事项与验收草稿",
     "workspace:improvements:write": "提交、提案及归并你的改进事项"

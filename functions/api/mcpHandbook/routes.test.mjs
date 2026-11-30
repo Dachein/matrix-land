@@ -59,7 +59,7 @@ describe("MCP Handbook API", () => {
     assert.ok(payload.latestFeatures.some((feature) => feature.id === "app-mcp-rbac"));
     assert.ok(payload.latestFeatures.some((feature) => feature.id === "connection-verification"));
     assert.ok(payload.latestFeatures.some((feature) => feature.id === "oauth-only-clients"));
-    assert.equal(payload.summary.toolCount, 55);
+    assert.equal(payload.summary.toolCount, 56);
     assert.equal(payload.groups.some((group) => group.id === "system"), false);
     assert.equal(payload.groups.find((group) => group.id === "forum-hub").count, 5);
     assert.equal(payload.groups.find((group) => group.id === "knowledge").count, 12);
@@ -77,14 +77,14 @@ describe("MCP Handbook API", () => {
     assert.equal(operationFor("improvement_propose"), "write");
     assert.equal(operationFor("improvement_merge"), "write");
     assert.equal(payload.groups.find(group=>group.id==="improvements").count,4);
-    assert.equal(payload.groups.find(group=>group.id==="data-map").count,1);
+    assert.equal(payload.groups.find(group=>group.id==="data-map").count,2);
     assert.equal(payload.tools.some((tool) => tool.name.startsWith("knowledge_audit_")), false);
     assert.equal(payload.tools.some((tool) => tool.name.startsWith("knowledge_owner_transfer_")), false);
     assert.deepEqual(
       payload.capabilityPacks.flatMap((pack) => pack.toolNames).sort(),
       canonicalNames.filter((name) => name !== "ping_who_am_i")
     );
-    assert.equal(new Set(payload.capabilityPacks.flatMap((pack) => pack.toolNames)).size, 55);
+    assert.equal(new Set(payload.capabilityPacks.flatMap((pack) => pack.toolNames)).size, 56);
     assert.deepEqual(
       payload.capabilityPacks.find((pack) => pack.id === "models")?.toolNames,
       ["models_list"]

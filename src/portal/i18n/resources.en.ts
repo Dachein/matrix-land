@@ -109,6 +109,9 @@ export const en: TranslationResource = {
   "apps.mate.mcpCapacity.business_data": "Business data",
   "apps.mate.mcpCapacity.business_dataDescription": "Read business models and records using the invoking user’s current source permissions. Disabled until explicitly enabled in an Agent release.",
   "apps.mate.mcpCapacity.business_data.ontology_records": "Ontology models and records",
+  "apps.mate.mcpCapacity.improvements": "Improvements",
+  "apps.mate.mcpCapacity.improvementsDescription": "Read the invoking user's private improvement reports, tasks, and release evidence in published Agent runs.",
+  "apps.mate.mcpCapacity.improvements.read": "Improvement records",
 
   "ontology.data.sourceTitle": "Connect source data",
   "ontology.data.sourceHelp": "The source App must publish dataset declarations. It checks the current user and record permissions on every read.",

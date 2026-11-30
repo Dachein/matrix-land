@@ -22,6 +22,13 @@ import { callPublicMcpTool } from '../../../workers/mcp/src/tools.ts';
 import { handleWorkspaceMcpWorkerRequest } from '../../../workers/mcp/src/worker.ts';
 import { signMcpAccessToken } from '../../../workers/auth/src/token.ts';
 import {recurrenceIndex} from './releaseRecurrences.ts';
+import {createImprovementExecutionsApi} from './executions.ts';
+import {defaultTaskExecutionLimits} from '../../../src/shared/taskExecution.ts';
+import {createTask, readTask} from '../../../workers/mate/src/storage.ts';
+import {executeConfiguredTask} from '../../../workers/mate/src/taskExecutor.ts';
+import {taskModelStream} from '../../../workers/mate/src/taskAgentTestModel.mjs';
+import {executeConversationWorkspacePassRead} from '../../../workers/mate/src/workspacePassMcpExecutor.ts';
+import {listRuntimeWorkspacePassTools} from '../../../workers/mate/src/workspacePassMcpClient.ts';
 
 const bundle = await build({entryPoints:['workers/apps/src/worker.ts'],bundle:true,write:false,format:'esm',platform:'neutral',logLevel:'silent'});
 const {handleAppsWorkerRequest} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
@@ -342,6 +349,20 @@ test('a reported recurrence starts a new private round and remains anchored outs
     {sub:'alice',scopes:['workspace:improvements:read']});
   assert.equal(agent.followUps.recurrences[0].id,id);
   assert.doesNotMatch(JSON.stringify(agent),/Private reproduction/);
+  const owner={sub:'alice',scopes:['workspace:improvements:read']};
+  const originArgs={action:'release_origin',id};
+  const origin=(args=originArgs,principal=owner)=>callPublicMcpTool('improvement_read',args,f.env,principal);
+  const linked=await origin();
+  assert.equal(linked.origin.signalId,f.signal.id);
+  assert.deepEqual(linked.origin.observation.mapRef,to);
+  assert.equal(linked.origin.observation.id,first.id);
+  assert.equal(linked.origin.observation.acceptanceId,accepted.eventId);
+  assert.equal(linked.origin.observation.currentReleaseStatus,'published');
+  assert.equal('evidence' in linked.origin.observation,false);
+  assert.deepEqual(await origin({...originArgs,id:f.signal.id}),{origin:null});
+  await assert.rejects(origin({...originArgs,observationId:second.id}),{status:400});
+  await assert.rejects(origin(originArgs,{...owner,sub:'bob'}),{status:404});
+  await assert.rejects(origin(originArgs,{...owner,scopes:['workspace:data-map:read']}),{status:403});
 
   const explain=f.core.database.prepare(`EXPLAIN QUERY PLAN SELECT id FROM improvement_signals
     WHERE author_user_id=? AND intake_kind='portal' AND (${recurrenceIndex})=? ORDER BY created_at DESC,id DESC LIMIT 6`).all('alice',first.id);
@@ -350,7 +371,105 @@ test('a reported recurrence starts a new private round and remains anchored outs
   await assert.rejects(()=>f.improvements.detail(f.ctx(undefined,{user:'bob'}),id),{status:404});
   f.apps.database.exec("UPDATE apps_apps SET owner_user_id='bob' WHERE id='studio'");
   assert(!(await f.dataMapApi.detail(f.ctx(),from)).edges.some(edge=>edge.kind==='recurs_after'));
+  await assert.rejects(origin(),{status:404});
   await assert.rejects(()=>f.api.reportRecurrence(write(),f.signal.id,first.id),{status:404});
+  f.apps.database.exec("UPDATE apps_apps SET owner_user_id='alice' WHERE id='studio'");
+  await f.improvements.merge(f.ctx({targetId:id,reason:'Track the new recurrence'}),f.signal.id);
+  assert.deepEqual(await origin(),linked);
+});
+
+test('a confirmed recurrence task hands the private draft and exact observation to an authorized worker',async t=>{
+  const f=await fixture(t), accepted=await f.reviews('accepted',1);
+  f.core.database.exec(readFileSync('schemas/core/0009_improvement_executions.sql','utf8'));
+  const first=await f.api.submit(f.ctx(f.payload(accepted.eventId)),f.signal.id);
+  await f.api.submit(f.ctx({...f.payload(accepted.eventId),evidence:'Newer observation'}),f.signal.id);
+  const {id}=await f.api.reportRecurrence(f.ctx({title:'Inbox failed again',description:'Private check context'}),f.signal.id,first.id);
+  const criteria='共同验收：连续两次打开收件箱';
+  await f.improvements.propose(f.ctx({objective:'核对复发版本',acceptanceCriteria:criteria}),id);
+
+  const runtimeDb=new TestD1('schemas/mate/0001_initial.sql');
+  t.after(()=>runtimeDb.database.close());
+  const definitions=new Map(['coordinator','worker'].map(mateId=>{
+    const manifest=JSON.parse(readFileSync('schemas/workspace.agentruntime/examples/portfolio-banker-mate.candidate.json','utf8'));
+    const releaseId=mateId+'-r1';
+    Object.assign(manifest.mate,{mateId,ownerUserId:'agent-owner'});
+    Object.assign(manifest.release,{releaseId,status:'published'});
+    manifest.resources={appMcpBindings:[],knowledgeServiceBindings:[],builtInToolBindings:[],
+      mcpCapacity:{ai_capacity:{mode:'none'},forum_hub:{mode:'none'},business_data:{mode:'none'},improvements:{mode:'all'}}};
+    manifest.modelPolicy={defaultModel:'test',allowedModels:['test'],allowUserSelection:false};
+    return [mateId,{mate:{id:mateId,orgId:'org',ownerUserId:'agent-owner',displayName:mateId,visibility:'organization'},
+      release:{id:releaseId,mateId,version:1,status:'published',manifestSha256:'sha256:'+'a'.repeat(64),manifest,documents:[]}}];
+  }));
+  const coordinator=definitions.get('coordinator'), worker=definitions.get('worker');
+  coordinator.release.manifest.taskPolicy.delegation={targets:[{mateId:'worker',releaseId:'worker-r1'}],maxChildren:1};
+  Object.assign(f.env,{MATE_RUNTIME_SERVICE_TOKEN:'local-runtime-bridge',WORKSPACE_ORG_ID:'org',
+    AUTH_ISSUER:'https://auth.test',MCP_RESOURCE_URL:'https://mcp.test',PORTAL_URL:'https://portal.test'});
+  const principal={callerKind:'user',userId:'alice',orgId:'org',scopes:['mate:invoke']};
+  const modelCalls=[], reads=[];
+  const env={RUNTIME_DB:runtimeDb,MATE_RUNTIME_SERVICE_TOKEN:f.env.MATE_RUNTIME_SERVICE_TOKEN,
+    APPS_CONTROL_PLANE_URL:'https://apps.test',MATE_LLM_KEY:'local-model',LITELLM_URL:'https://llm.test',
+    APPS_CONTROL_PLANE:{fetch:async request=>Response.json(definitions.get(new URL(request.url).pathname.split('/').at(-1)))},
+    WORKSPACE_MCP_SERVICE:{fetch:async request=>{
+      if(request.method==='POST')reads.push({mate:request.headers.get('x-workspace-runtime-mate-id'),
+        user:request.headers.get('x-workspace-runtime-user-id'),args:await request.clone().json()});
+      return handleWorkspaceMcpWorkerRequest(request,f.env,{waitUntil(){}});
+    }},
+    LITELLM_SERVICE:{fetch:async request=>{
+      const mate=request.headers.get('x-workspace-agent-app-id'), payload=await request.json();
+      const messages=JSON.stringify(payload.messages), tools=payload.tools.map(tool=>tool.function.name);
+      modelCalls.push(mate);
+      const step=modelCalls.filter(call=>call===mate).length;
+      assert(messages.includes(`Feedback ID for this task: ${id}`));
+      assert(messages.includes('Respond in Simplified Chinese.'));
+      assert(tools.includes('improvement_read'));
+      assert(!tools.includes('data_map_read') && !tools.includes('improvement_deliver'));
+      if(mate==='coordinator'){
+        assert(messages.includes(criteria));
+        if(step===1)return taskModelStream({tool:'mate_delegate',args:{mateId:'worker',key:'recurrence',
+          instruction:'核对来源版本',acceptanceCriteria:'提供历史观察标识'}},'delegate');
+        assert(messages.includes(first.id));
+        return taskModelStream({text:`已核对历史观察 ${first.id}`},'coordinator-done');
+      }
+      assert(!tools.includes('mate_delegate'));
+      if(step===1){
+        assert(!messages.includes(criteria) && !messages.includes('Private check context'));
+        return taskModelStream({tool:'improvement_read',args:{action:'get',id}},'read-report');
+      }
+      assert(messages.includes(criteria));
+      if(step===2)return taskModelStream({tool:'improvement_read',args:{action:'release_origin',id}},'read-origin');
+      assert(messages.includes(first.id));
+      assert(!messages.includes('Newer observation'));
+      return taskModelStream({text:`来源为历史观察 ${first.id}`},'worker-done');
+    }}
+  };
+  const api=createImprovementExecutionsApi({resolveCurrentUser:f.resolveCurrentUser,runtime:async(_context,reference,action,input)=>{
+    if(action==='inspect')return {mate:coordinator.mate,release:{id:coordinator.release.id},
+      surface:{channels:['mate_call']},taskExecution:{schemaVersion:'workspace.task-execution/v1',admissionReady:true}};
+    if(action==='create')return {task:await createTask(runtimeDb,coordinator,principal,'live',input.body,
+      {idempotencyId:input.key.replace(':','_'),internalToolTask:true})};
+    if(action==='run')return executeConfiguredTask(env,coordinator,principal,'live',reference.taskId);
+    assert.equal(action,'read');
+    return {task:await readTask(runtimeDb,coordinator.mate.id,principal,'live',reference.taskId)};
+  }});
+  const submit=()=>api.submit({...f.ctx({baseAttempt:0,mateId:'coordinator',releaseId:'coordinator-r1',locale:'zh-CN',
+    limits:defaultTaskExecutionLimits,confirmed:true},{key:'recurrence-execution'}),
+    env:{...f.env,WORKSPACE_MODULES_JSON:'["studio","mate"]'}},id);
+  const execution=await submit();
+  assert.equal(execution.task.status,'completed');
+  assert(execution.task.conclusion.summary.includes(first.id));
+  assert.deepEqual(execution.task.execution.usage,{modelRequests:5,toolCalls:3});
+  assert.deepEqual(reads,[
+    {mate:'worker',user:'alice',args:{action:'get',id}},
+    {mate:'worker',user:'alice',args:{action:'release_origin',id}}
+  ]);
+  assert.equal((await submit()).task.id,execution.task.id);
+  assert.equal(modelCalls.length,5);
+  const tool=(await listRuntimeWorkspacePassTools(env,principal)).tools.find(tool=>tool.name==='improvement_read');
+  await assert.rejects(executeConversationWorkspacePassRead(env,worker,principal,tool,{action:'get',id},'preview'),{status:403});
+  delete worker.release.manifest.resources.mcpCapacity.improvements;
+  worker.release.manifest.resources.mcpCapacity.business_data={mode:'all'};
+  await assert.rejects(executeConversationWorkspacePassRead(env,worker,principal,tool,{action:'get',id},'live'),{status:403});
+  assert.equal(reads.length,2);
 });
 
 test('recurrence intake rejects authority spoofing and rolls back a failed event write',async t=>{
@@ -553,6 +672,7 @@ test('Agents trace workspace observations and verify historical feedback windows
   await f.improvements.merge(f.ctx({targetId:signal.id,reason:'Same inbox behavior'}),followUp.id);
   t.mock.timers.tick(1000);
   const second=await submit(receipt('0.2.0'));
+  const recurrence=await f.api.reportRecurrence(f.ctx({title:'Inbox failed again',description:'Private reproduction instructions'}, {key:'portal-recurrence'}),signal.id,first.id);
 
   const reads=[];
   let publicMarker=()=>Response.json(marker);
@@ -616,7 +736,7 @@ test('Agents trace workspace observations and verify historical feedback windows
     body:JSON.stringify({action:'release_follow_ups',id:signal.id,observationId:first.id})
   }),f.env,{waitUntil(){}});
   assert.equal(runtime.status,200,await runtime.clone().text());
-  assert.deepEqual(await runtime.json(),earlier);
+  assert.deepEqual(await runtime.json(),JSON.parse(JSON.stringify(earlier)));
   const runtimeEvidence=await handleWorkspaceMcpWorkerRequest(new Request('https://mcp.test/internal/runtime/workspace-pass/tools/data_map_read',{
     method:'POST',headers:{authorization:'Bearer '+f.env.MATE_RUNTIME_SERVICE_TOKEN,'content-type':'application/json',
       'x-workspace-runtime-user-id':'alice','x-workspace-runtime-org-id':'org','x-workspace-runtime-mate-id':'coordinator'},
@@ -636,10 +756,15 @@ test('Agents trace workspace observations and verify historical feedback windows
   const toolsResponse=await (await rpc('tools/list')).json();
   const releaseTool=toolsResponse.result.tools.find(item=>item.name==='improvement_read');
   assert.match(JSON.stringify(releaseTool.inputSchema),/release_follow_ups/);
+  assert.match(JSON.stringify(releaseTool.inputSchema),/release_origin/);
   const rpcArgs={name:'improvement_read',arguments:{action:'release_follow_ups',id:signal.id,observationId:first.id}};
   const overHttp=await (await rpc('tools/call',rpcArgs)).json();
   assert.equal(overHttp.result.isError,false,JSON.stringify(overHttp));
-  assert.deepEqual(JSON.parse(overHttp.result.content[0].text),earlier);
+  assert.deepEqual(JSON.parse(overHttp.result.content[0].text),JSON.parse(JSON.stringify(earlier)));
+  const originArgs={name:'improvement_read',arguments:{action:'release_origin',id:recurrence.id}};
+  const overHttpOrigin=(await (await rpc('tools/call',originArgs)).json()).result;
+  assert.equal(overHttpOrigin.isError,false,JSON.stringify(overHttpOrigin));
+  assert.deepEqual(JSON.parse(overHttpOrigin.content[0].text),{origin:{signalId:signal.id,observation:earlier.observation}});
   const mapArgs={name:'data_map_read',arguments:{action:'get',ref:acceptanceRef}};
   const authorizedMap=await (await rpc('tools/call',mapArgs)).json();
   const acceptedNode=JSON.parse(authorizedMap.result.content[0].text);
@@ -647,6 +772,7 @@ test('Agents trace workspace observations and verify historical feedback windows
   connectionActive=false;
   const readsBeforeRevocation=reads.length;
   assert.equal((await rpc('tools/call',rpcArgs)).status,401);
+  assert.equal((await rpc('tools/call',originArgs)).status,401);
   assert.equal((await rpc('tools/call',mapArgs)).status,401);
   assert.equal(reads.length,readsBeforeRevocation);
 

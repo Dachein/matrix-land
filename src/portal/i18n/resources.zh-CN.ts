@@ -107,6 +107,9 @@ export const zhCN = {
   "apps.mate.mcpCapacity.business_data": "业务数据",
   "apps.mate.mcpCapacity.business_dataDescription": "按调用用户的实时来源权限读取业务模型与记录。需在 Agent 发布版本中明确启用，默认关闭。",
   "apps.mate.mcpCapacity.business_data.ontology_records": "Ontology 模型与记录",
+  "apps.mate.mcpCapacity.improvements": "改进事项",
+  "apps.mate.mcpCapacity.improvementsDescription": "允许已发布的 Agent 读取调用用户自己的改进反馈、任务和发布证据。",
+  "apps.mate.mcpCapacity.improvements.read": "改进记录",
 
   "ontology.data.sourceTitle": "连接来源数据",
   "ontology.data.sourceHelp": "来源应用需发布数据集声明。连接后，每次读取仍由来源应用验证当前用户及记录权限。",

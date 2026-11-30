@@ -12,7 +12,8 @@ function releaseMetadata(observation: ReleaseObservation, currentReleaseStatus: 
 }
 
 export async function readMcpImprovementRelease(request: Request, env: Env, principal: Principal,
-  resolveUser: () => Promise<{id: string}>, signalId: string, observationId?: string) {
+  resolveUser: () => Promise<{id: string}>, signalId: string,
+  selection: {action:'observations'} | {action:'follow_ups';observationId:string} | {action:'origin'}) {
   if (env.WORKSPACE_ORG_ID && principal.orgId && principal.orgId !== env.WORKSPACE_ORG_ID) {
     throw new HttpError(404, 'release_observation_not_found');
   }
@@ -29,8 +30,12 @@ export async function readMcpImprovementRelease(request: Request, env: Env, prin
     readPortalRelease:createMcpPortalReleaseReader(env,principal)
   });
 
-  if (observationId) {
-    const selected = await api.readObservationFollowUps(context,signalId,observationId);
+  if (selection.action === 'origin') {
+    const origin = await api.readRecurrenceOrigin(context,signalId);
+    return {origin:origin && {signalId:origin.signalId,observation:releaseMetadata(origin.observation,origin.currentReleaseStatus)}};
+  }
+  if (selection.action === 'follow_ups') {
+    const selected = await api.readObservationFollowUps(context,signalId,selection.observationId);
     return {observation:releaseMetadata(selected.observation,selected.currentReleaseStatus),followUps:selected.followUps};
   }
   const view = await api.read(context,signalId);

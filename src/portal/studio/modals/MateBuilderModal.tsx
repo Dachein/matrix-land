@@ -776,10 +776,10 @@ function SelectableGrid({ children, count, description, title }: { children: Rea
   );
 }
 
-function ResourceToolToggle({ enabled, onChange }: { enabled: boolean; onChange: (enabled: boolean) => void }) {
+function ResourceToolToggle({ ariaLabel, enabled, onChange }: { ariaLabel?: string; enabled: boolean; onChange: (enabled: boolean) => void }) {
   const { t } = useI18n();
   return <label className="mateCapacityGroupLabel mateResourceToolToggle">
-    <input aria-checked={enabled} checked={enabled} onChange={(event) => onChange(event.target.checked)} role="switch" type="checkbox" />
+    <input aria-label={ariaLabel} aria-checked={enabled} checked={enabled} onChange={(event) => onChange(event.target.checked)} role="switch" type="checkbox" />
     <strong>{enabled ? t("apps.mate.resourceToolYes") : t("apps.mate.resourceToolNo")}</strong>
   </label>;
 }
@@ -819,6 +819,7 @@ function McpCapacityPicker({ value, onChange }: { value: MateMcpCapacity; onChan
               <p>{t(`apps.mate.mcpCapacity.${group}Description` as Parameters<typeof t>[0])}</p>
             </div>
             <ResourceToolToggle
+              ariaLabel={t(`apps.mate.mcpCapacity.${group}`)}
               enabled={enabled}
               onChange={(nextEnabled) => onChange({
                 ...value,

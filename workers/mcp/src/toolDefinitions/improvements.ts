@@ -5,6 +5,11 @@ import { verificationCandidateSchema } from '../../../../src/shared/improvementV
 const id = {type:'string',pattern:'^[a-f0-9-]{36}$'};
 export const improvementToolDefinitions: McpToolDefinition[] = [
   {
+    name:'improvement_release_origin',
+    description:'Resolve a recurrence report ID to the exact historical release observation and its source report ID after verifying current source access. Returns a null origin for an ordinary report.',
+    inputSchema:{type:'object',required:['id'],properties:{id}}
+  },
+  {
     name:'improvement_release_observations',
     description:'List release observations for a private improvement report. The newest observation on the page has a current release status and a follow-up window. Remaining entries record historical release metadata. Outcomes are observations supplied by the user.',
     inputSchema:{type:'object',required:['id'],properties:{id,before:{type:'integer',minimum:1,maximum:Number.MAX_SAFE_INTEGER}}}

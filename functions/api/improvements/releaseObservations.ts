@@ -1,4 +1,4 @@
-import { appReleaseEvidenceSchema, releaseCoordinate, releaseEvidenceSchema, releaseObservationInputSchema, releaseRecurrenceEvent, releaseRecurrenceInput, type ReleaseFollowUp, type ReleaseFollowUps, type ReleaseObservation, type ReleaseObservationView } from '../../../src/shared/improvementRelease.ts';
+import { appReleaseEvidenceSchema, readReleaseRecurrence, releaseCoordinate, releaseEvidenceSchema, releaseObservationInputSchema, releaseRecurrenceEvent, releaseRecurrenceInput, type ReleaseFollowUp, type ReleaseFollowUps, type ReleaseObservation, type ReleaseObservationView } from '../../../src/shared/improvementRelease.ts';
 import type { PagesContext } from '../env.ts';
 import { HttpError, requireDb } from '../http.ts';
 import { body, requestKey } from './service.ts';
@@ -125,7 +125,6 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
   }
 
   async function checkedObservation(context: PagesContext, observationId: string, {user,db,task}: Awaited<ReturnType<typeof owned>>) {
-    if (task.merged) throw new HttpError(404, 'release_follow_ups_not_found');
     const row = await db.prepare(`
       SELECT r.*, a.delivery_id, a.revision AS acceptance_revision FROM improvement_release_observations r
       JOIN improvement_delivery_events a ON a.id=r.acceptance_id AND a.task_id=r.task_id AND a.kind='accepted'
@@ -138,7 +137,9 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
   }
 
   async function readObservationFollowUps(context: PagesContext, signalId: string, observationId: string) {
-    const {user,db,task,entry,current}=await checkedObservation(context,observationId,await owned(context,signalId));
+    const source = await owned(context, signalId);
+    if (source.task.merged) throw new HttpError(404, 'release_follow_ups_not_found');
+    const {user,db,task,entry,current}=await checkedObservation(context,observationId,source);
     const followUps = await readFollowUps(db, user.id, signalId, task.id, entry);
     if (!followUps) throw new HttpError(404, 'release_follow_ups_not_found');
     return {observation:entry, currentReleaseStatus:current.status, followUps};
@@ -146,6 +147,21 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
 
   return {
     readObservationFollowUps,
+    async readRecurrenceOrigin(context: PagesContext, signalId: string) {
+      const user = await deps.resolveCurrentUser(context), db = requireDb(context.env.DB);
+      const report = await db.prepare(`SELECT s.intake_kind AS kind, s.intake_context_json AS intake
+        FROM improvement_signals s JOIN users u ON u.id=s.author_user_id AND u.status='active'
+        WHERE s.id=? AND s.author_user_id=?`).bind(signalId,user.id).first<{kind:string;intake:string}>();
+      if (!report) throw new HttpError(404, 'improvement_not_found');
+      const recurrence = readReleaseRecurrence(report.kind, report.intake);
+      if (!recurrence) return null;
+      const origin = await db.prepare(`SELECT t.signal_id AS signalId FROM improvement_release_observations o
+        JOIN improvement_tasks t ON t.id=o.task_id AND t.author_user_id=o.author_user_id
+        WHERE o.id=? AND o.author_user_id=?`).bind(recurrence.observationId,user.id).first<{signalId:string}>();
+      if (!origin) throw new HttpError(404, 'release_observation_not_found');
+      const {entry,current} = await checkedObservation(context, recurrence.observationId, await owned(context, origin.signalId));
+      return {signalId:origin.signalId, observation:entry, currentReleaseStatus:current.status};
+    },
     async currentRelease(context: PagesContext, signalId: string) {
       const {user, db, task} = await owned(context, signalId);
       const acceptance = await head(db, task.id);
@@ -186,6 +202,7 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
       const key = 'recurrence:' + requestKey(context.request);
       const parsed = releaseRecurrenceInput.safeParse(await body(context.request));
       if (!parsed.success) throw new HttpError(400,'invalid_improvement_input');
+      if (source.task.merged) throw new HttpError(404, 'release_follow_ups_not_found');
       const {user,db,task}=await checkedObservation(context,observationId,source);
       const {title,description}=parsed.data;
       const intake=JSON.stringify({eventKind:releaseRecurrenceEvent,observationId});

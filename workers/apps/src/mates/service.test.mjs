@@ -390,7 +390,7 @@ describe("Mate control plane", () => {
     const definition = (await detail.json()).mate.draftManifest;
     assert.equal(definition.resources.workspacePassMcpScope, undefined);
     assert.equal(definition.resources.knowledgeServiceScope.mode, "all_visible_to_invoking_user");
-    assert.deepEqual(definition.resources.mcpCapacity, { ai_capacity: { mode: "all" }, forum_hub: { mode: "all" } });
+    assert.deepEqual(definition.resources.mcpCapacity, { business_data: { mode: "none" }, ai_capacity: { mode: "all" }, forum_hub: { mode: "all" } });
     assert.equal(definition.invocationPolicy.visibility, "private");
     assert.equal(definition.mate.jobRole, "个人工作秘书");
   });

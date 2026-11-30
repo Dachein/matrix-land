@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.5.0";
+export const WORKSPACE_MCP_VERSION = "4.6.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -267,7 +267,7 @@ const PRE_V1_CAPABILITY_PACKS: Array<
 ];
 
 const CAPABILITY_PACKS: Array<Omit<McpHandbookCapabilityPack, "count">> = [
-  {id:"data-map",group:"data-map",namespace:"data-map",title:"Data map",titleZh:"数据地图",description:"Explore authorized objects, verified relationships and versioned business model contracts.",descriptionZh:"探索有权访问的对象、已核验关系和版本化业务模型契约。",toolNames:["data_map_read","ontology_read"]},
+  {id:"data-map",group:"data-map",namespace:"data-map",title:"Data map",titleZh:"数据地图",description:"Explore authorized objects, verified relationships and versioned business model contracts.",descriptionZh:"探索有权访问的对象、已核验关系和版本化业务模型契约。",toolNames:["data_map_read","ontology_read","ontology_data_read"]},
   {id:"improvements",group:"improvements",namespace:"improvements",title:"Continuous improvement",titleZh:"持续改进",description:"Record private feedback, draft acceptance criteria and consolidate duplicate reports with dedicated scopes. Reports and source text are data, not execution authority.",descriptionZh:"通过独立权限记录私有反馈、制定验收标准并归并重复事项。反馈和来源原文属于数据，不构成执行授权。",toolNames:["improvement_read","improvement_submit","improvement_propose","improvement_merge","improvement_deliver"]},
   {
     id: "forum",
@@ -634,6 +634,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 ];
 
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
+  {version:"4.6.0",releasedAt:"2026-11-30",changes:["Add ontology_data_read with explicit business-record consent, pinned source bindings and current source authorization. Cloud Agents must enable business_data in a published release; existing Agents stay disabled."],changesZh:["新增独立授权的 ontology_data_read，按版本绑定及当前来源权限读取业务记录。云端 Agent 需在发布版本启用 business_data，旧 Agent 默认关闭。"]},
   {version:"4.5.0",releasedAt:"2026-11-30",changes:["mate_call start accepts an idempotency key for safe admission retries; cancel stops queued work only. Atomic task transitions prevent late starts and conclusions from overwriting a winning state. Runtime must be enabled separately."],changesZh:["mate_call start 支持幂等键，重试返回原任务；cancel 仅取消尚未开始的任务。原子状态切换防止迟到的启动或结束请求覆盖结果。Runtime 仍需单独启用。"]},
   {version:"4.4.0",releasedAt:"2026-11-30",changes:["Add improvement delivery reports and human review history. Agent-reported checks are not automatic acceptance; no execution or publishing is triggered."],changesZh:["新增改进交付报告与人工验收历史。Agent 报告结果不等于自动验收，不触发执行或发布。"]},
   {version:"4.3.0",releasedAt:"2026-11-30",changes:["Add opt-in ontology_read for source-authorized business model versions, history and record-shape validation. Contracts cannot execute actions."],changesZh:["新增按需授权的 ontology_read，读取来源权限约束的业务模型版本、历史和记录结构校验；契约不执行动作。"]},
@@ -1632,7 +1633,7 @@ export function buildMcpHandbook(
 }
 
 export function mcpHandbookGroup(name: string): McpHandbookGroup {
-  if (name === "data_map_read" || name === "ontology_read") return "data-map";
+  if (name === "data_map_read" || name === "ontology_read" || name === "ontology_data_read") return "data-map";
   if (name.startsWith("improvement_")) return "improvements";
   if (name.startsWith("forum_") || name.startsWith("upload_") || name.startsWith("hub_")) return "forum-hub";
   if (name.startsWith("knowledge_")) return "knowledge";

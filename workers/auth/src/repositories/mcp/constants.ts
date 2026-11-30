@@ -22,7 +22,7 @@ export const DEFAULT_MCP_SCOPES = [
 
 export const SUPPORTED_MCP_SCOPES = [
   ...DEFAULT_MCP_SCOPES,
-  "workspace:data-map:read", "workspace:ontology:read",
+  "workspace:data-map:read", "workspace:ontology:read", "workspace:ontology:data:read",
   "workspace:improvements:read", "workspace:improvements:write",
   "workspace:market:read"
 ];

@@ -8,9 +8,9 @@ import "./MateAvatarChoices.css";
 
 function toAvatarChoice(option: MatePetOption) {
   return {
-    avatarUrl: new URL(option.avatarUrl).pathname,
+    avatarUrl: new URL(option.avatarUrl, "https://assets.invalid").pathname,
     key: option.id,
-    motions: Object.fromEntries(MATE_PET_MOTIONS.map((motion) => [motion, new URL(option.motions[motion]).pathname])) as Record<MatePetMotion, string>,
+    motions: Object.fromEntries(MATE_PET_MOTIONS.map((motion) => [motion, new URL(option.motions[motion], "https://assets.invalid").pathname])) as Record<MatePetMotion, string>,
     nameEn: option.nameEn,
     nameZh: option.nameZh,
     savedUrl: option.avatarUrl

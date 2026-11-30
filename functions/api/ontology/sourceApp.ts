@@ -8,7 +8,7 @@ import {signAppsToken} from '../appsProxy/tokenSigner.ts';
 import {readAuthWorkerSessionPrincipal} from '../identity/authSessionClient.ts';
 
 type SourceIdentity={id:string;email?:string;name?:string;departmentId?:string;departmentPath?:string[]};
-type Dependencies={fetch?:typeof fetch;identity?(context:PagesContext):Promise<SourceIdentity>;signAppsToken?:typeof signAppsToken};
+type Dependencies={fetch?:typeof fetch;identity?(context:PagesContext):Promise<SourceIdentity>;signAppsToken?:typeof signAppsToken;resourceAuthority?(context:PagesContext):{token:string;clientId:string;connectionId?:string;mcpBrokered?:true}};
 type Registered={manifest:WorkspaceAppMcpManifest;binding:OntologySourceBinding;user:SourceIdentity};
 /** This reads current source authorization, independently of model management
  * access. Resource tokens use the verified Auth subject, never an email guess
@@ -33,9 +33,10 @@ export function createOntologySourceClient(deps:Dependencies={}) {
     return {manifest,binding:parsed.data,user};
   }
   async function mint(context:PagesContext,source:Registered,scopes:string[],toolName?:string) {
-    const token=context.env.PORTAL_AUTH_SERVICE_TOKEN?.trim()||context.env.AUTH_SERVICE_TOKEN?.trim();
-    if(!token)throw new HttpError(503,'ontology_source_unavailable');
-    const result=await json(new URL('/v1/resource-tokens/mint',origin(context.env.AUTH_WORKER_URL)),{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({resourceId:source.manifest.resourceId,audience:source.manifest.audience,clientId:'workspace-ontology',scopes,toolName,principal:{sub:source.user.id}})},fetchImpl);
+    const authority=deps.resourceAuthority?.(context)??{token:context.env.PORTAL_AUTH_SERVICE_TOKEN?.trim()||context.env.AUTH_SERVICE_TOKEN?.trim(),clientId:'workspace-ontology'};
+    if(!authority.token)throw new HttpError(503,'ontology_source_unavailable');
+    const {token,...actor}=authority;
+    const result=await json(new URL('/v1/resource-tokens/mint',origin(context.env.AUTH_WORKER_URL)),{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({resourceId:source.manifest.resourceId,audience:source.manifest.audience,...actor,scopes,toolName,principal:{sub:source.user.id}})},fetchImpl);
     if(typeof result.access_token!=='string'||!result.access_token||result.access_token.length>8192)throw new HttpError(502,'ontology_source_invalid');
     return result.access_token;
   }

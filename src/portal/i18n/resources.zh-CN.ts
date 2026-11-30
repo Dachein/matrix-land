@@ -1,4 +1,8 @@
 export const zhCN = {
+  "apps.mate.mcpCapacity.business_data": "业务数据",
+  "apps.mate.mcpCapacity.business_dataDescription": "按调用用户的实时来源权限读取业务模型与记录。需在 Agent 发布版本中明确启用，默认关闭。",
+  "apps.mate.mcpCapacity.business_data.ontology_records": "Ontology 模型与记录",
+
   "ontology.data.sourceTitle": "连接来源数据",
   "ontology.data.sourceHelp": "来源应用需发布数据集声明。连接后，每次读取仍由来源应用验证当前用户及记录权限。",
   "ontology.data.boundVersion": "当前绑定的来源版本",
@@ -2566,7 +2570,7 @@ export const zhCN = {
   "apps.mate.quick.stepLabel.connect": "生成访问方式",
   "apps.mate.hide": "收起",
   "apps.mate.show": "展开",
-  "apps.mate.mcpCapacityTitle": "AI 与社区能力",
+  "apps.mate.mcpCapacityTitle": "工作区能力",
   "apps.mate.lunaSearchHint": "Luna-6 优先使用模型提供的联网搜索，无需配置额外搜索工具。可在下方“网页搜索与读取”中控制是否启用。",
   "apps.mate.mcpCapacityDescription": "全选包含未来子能力；部分选择只开放已选项。写入需用户授权与审批。",
   "apps.mate.mcpCapacity.ai_capacity": "AI Capacity",

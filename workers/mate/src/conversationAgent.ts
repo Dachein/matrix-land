@@ -715,7 +715,7 @@ export async function createConversationTools(
       const allowed = isMailboxReadTool(workspaceTool) && canReadOwnMailbox(definition, principal, selection.mode) || (workspaceTool.capacity
         ? mateCapacityIncludes(workspaceTool.capacity.group === "forum_hub"
           ? forumMcpSelection
-          : definition.release.manifest.resources.mcpCapacity?.ai_capacity, workspaceTool.capacity.child)
+          : definition.release.manifest.resources.mcpCapacity?.[workspaceTool.capacity.group], workspaceTool.capacity.child)
         : (workspaceTool.name.startsWith("mail_") || (workspaceTool.name.startsWith("knowledge_")
           && workspaceTool.runtimePolicy.writeMode === "never"))
           && definition.release.manifest.resources.workspacePassMcpScope?.mode === "all_authorized_for_invoking_user");

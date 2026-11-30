@@ -525,7 +525,7 @@ describe("resource token endpoints", () => {
     assert.equal(defaultConsent.status, 200);
     const defaultConsentHtml = await defaultConsent.text();
     assert.match(defaultConsentHtml, /workspace:apps:read/);
-    assert.doesNotMatch(defaultConsentHtml, /workspace:data-map:read|workspace:ontology:read|workspace:improvements:/);
+    assert.doesNotMatch(defaultConsentHtml, /workspace:data-map:read|workspace:ontology:|workspace:improvements:/);
     const mapScopeUrl = new URL(authorizeUrl);
     mapScopeUrl.searchParams.set("scope", "workspace:data-map:read");
     const mapConsent = await worker.fetch(new Request(mapScopeUrl, {
@@ -536,6 +536,15 @@ describe("resource token endpoints", () => {
     assert.match(mapConsentHtml, /workspace:data-map:read/);
     assert.match(mapConsentHtml, /读取你有权访问的数据地图摘要与关系/);
     assert.doesNotMatch(mapConsentHtml, /workspace:apps:write/);
+    const dataScopeUrl = new URL(authorizeUrl);
+    dataScopeUrl.searchParams.set("scope", "workspace:ontology:data:read");
+    const dataConsent = await worker.fetch(new Request(dataScopeUrl, {
+      headers: { cookie: `workspace_session=${session}` }
+    }), env);
+    assert.equal(dataConsent.status, 200);
+    const dataConsentHtml = await dataConsent.text();
+    assert.match(dataConsentHtml, /workspace:ontology:data:read/);
+    assert.doesNotMatch(dataConsentHtml, /workspace:ontology:read|workspace:apps:write/);
     const requestToken = consentHtml.match(/name="request_token" value="([^"]+)"/)?.[1];
     assert.ok(requestToken);
 

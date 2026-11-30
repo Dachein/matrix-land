@@ -1,4 +1,5 @@
 import type { AppsApp } from "../../../../src/shared/types";
+import { appReleaseEvidenceSchema } from "../../../../src/shared/improvementRelease.ts";
 import {
   WORKSPACE_RELEASE_READINESS_REPORT_NAME,
   WORKSPACE_RELEASE_READINESS_REPORT_SCHEMA,
@@ -679,6 +680,24 @@ export async function getDeployment(input: DeploymentInput, env: Env, principal:
   await requireReadableApp(env, principal, appId);
   const deployment = await readDeployment(env, appId, deploymentId);
   return { deployment };
+}
+
+export async function readReleasedDeployment(env: Env, principal: Principal, appId: string, deploymentId?: string) {
+  await requireReadableApp(env, principal, appId);
+  const row = await env.APPS_DB.prepare(`
+    SELECT d.app_id AS appId, d.id AS deploymentId, d.version, d.status,
+      (SELECT v.artifact_sha256 FROM apps_app_source_versions v
+       WHERE v.app_id=d.app_id AND v.deployment_id=d.id AND v.environment=d.environment
+       ORDER BY v.created_at DESC LIMIT 1) AS artifactSha256
+    FROM apps_deployments d
+    WHERE d.app_id=? AND d.environment='production'
+      ${deploymentId ? "AND d.id=? AND d.status IN ('published','superseded')" : "AND d.status='published'"}
+    ORDER BY d.created_at DESC LIMIT 1
+  `).bind(appId, ...(deploymentId ? [deploymentId] : [])).first<Record<string, unknown>>();
+  if (!row) throw new HttpError(404, "apps_release_not_found");
+  const evidence = appReleaseEvidenceSchema.safeParse({ ...row, artifactSha256: row.artifactSha256 ?? undefined });
+  if (!evidence.success) throw new HttpError(502, "apps_release_invalid");
+  return evidence.data;
 }
 
 export async function publishDeployment(input: DeploymentInput, env: Env, principal: Principal) {

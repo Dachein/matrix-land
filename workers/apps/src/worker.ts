@@ -16,7 +16,7 @@ import {
   WORKSPACE_WORKBUDDY_INSTALL_COMMAND
 } from "../../../src/shared/workspaceCli.ts";
 import { appAgentResourceContext, buildAppDeveloperContext } from "../../../src/shared/appsAgentHandoff";
-import { appSourceRuntimeResponse } from "./apps/deployments";
+import { appSourceRuntimeResponse, readReleasedDeployment } from "./apps/deployments";
 import { appAuthSdkHandoff } from "./apps/authSdk";
 import { authSdkPackageResponse } from "./apps/authSdkPackage";
 import { issueHandoffLink, resolveHandoffLinkPrincipal } from "./apps/handoffLinks";
@@ -279,6 +279,15 @@ export async function handleAppsWorkerRequest(request: Request, env: Env, ctx: E
         const principal = await resolvePrincipal(request, env);
         assertScope(principal, path.startsWith("/data-map/mates") ? MATE_READ_SCOPES : APP_READ_SCOPES);
         return json(await readAppsDataMap(env, principal, path, new URL(request.url)), {headers:{"Cache-Control":"private, no-store"}});
+      }
+
+      const releaseMatch = /^\/release-evidence\/([A-Za-z0-9][A-Za-z0-9_-]{0,119})(?:\/([A-Za-z0-9][A-Za-z0-9_-]{0,119}))?$/.exec(path);
+      if (request.method === "GET" && releaseMatch) {
+        const principal = await resolvePrincipal(request, env);
+        assertScope(principal, APP_READ_SCOPES);
+        return json(await readReleasedDeployment(env, principal, releaseMatch[1], releaseMatch[2]), {
+          headers: { "Cache-Control": "private, no-store" }
+        });
       }
 
       if (request.method === "GET" && path === "/apps") {

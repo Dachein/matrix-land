@@ -9,7 +9,7 @@ import { WorkspaceListbox } from "../../components/WorkspaceListbox";
 import { FormField, TextInput } from "../../components/FormField";
 import { useI18n } from "../../i18n";
 import { forumDiscussionFromPayload } from "../apiClient";
-import { FORUM_CATEGORY_DEFINITIONS, MAX_FORUM_ATTACHMENTS, MAX_FORUM_BODY_LENGTH, type ForumCategorySlug, type ForumTopicTypeValue } from "../config";
+import { FORUM_CATEGORY_DEFINITIONS, FORUM_TOPIC_TYPE_DEFINITIONS, MAX_FORUM_ATTACHMENTS, MAX_FORUM_BODY_LENGTH, type ForumCategorySlug, type ForumTopicTypeValue } from "../config";
 import { fileLabel, normalizeBrowserAttachmentMime, uploadForumAttachments } from "../attachments";
 import { normalizeSingleLink } from "../composerUtils";
 import { formatBytes } from "../formatters";
@@ -253,6 +253,19 @@ export function ForumTopicComposer({
               searchText: category.slug,
               value: category.slug
             }))}
+          />
+        </FormField>
+        <FormField label={t("forum.fieldTopicType")}>
+          <WorkspaceListbox<ForumTopicTypeValue>
+            ariaLabel={t("forum.fieldTopicType")}
+            value={topicType}
+            onChange={setTopicType}
+            options={[
+              {label: t("forum.topicType.general"), value: ""},
+              ...FORUM_TOPIC_TYPE_DEFINITIONS
+                .filter(({value}) => value !== "official" && value !== "release")
+                .map(({labelKey, value}) => ({label: t(labelKey), value}))
+            ]}
           />
         </FormField>
       </div>

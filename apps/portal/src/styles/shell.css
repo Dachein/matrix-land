@@ -59,9 +59,10 @@
   bottom: 0;
   left: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(min-content, 1fr) auto;
   gap: var(--portal-space-5);
   width: var(--portal-left-width);
+  overflow-y: auto;
   border-right: 1px solid var(--portal-line);
   background: var(--portal-shell);
   padding: 18px var(--fw-space-4);
@@ -235,7 +236,8 @@
   bottom: 0;
   left: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(min-content, 1fr) auto;
   gap: var(--portal-space-5);
   width: var(--portal-left-current);
   overflow-y: auto;
@@ -477,6 +479,7 @@
   padding: 0 7px;
   text-align: left;
   font-weight: var(--fw-weight-strong);
+  overflow-wrap: anywhere;
 }
 
 .portal-nav-item:not(.active):not(:disabled):hover {
@@ -566,7 +569,8 @@
   .rail-collapsed .portal-nav-item > span:last-child,
   .rail-collapsed .portal-rail-action-label,
   .rail-collapsed .portal-account-profile > span:last-child,
-  .rail-collapsed .languageSwitcherSelect {
+  .rail-collapsed .portal-left-footer .languageSwitcherSelect,
+  .rail-collapsed .portal-left-footer .languageSwitcherLine {
     display: none;
   }
 
@@ -580,7 +584,7 @@
   .rail-collapsed .portal-nav-item {
     grid-template-columns: 1fr;
     gap: 0;
-    width: 46px;
+    width: min(46px, 100%);
     min-height: 42px;
     padding: 0;
   }
@@ -588,7 +592,7 @@
   .rail-collapsed .portal-new-post.primaryButton,
   .rail-collapsed .portal-admin-exit.secondaryButton,
   .rail-collapsed .portal-admin-mode-entry.secondaryButton {
-    width: 46px;
+    width: min(46px, 100%);
     min-height: 42px;
     padding: 0;
     justify-content: center;
@@ -609,7 +613,7 @@
     display: grid;
     grid-template-columns: 1fr;
     gap: 0;
-    width: 46px;
+    width: min(46px, 100%);
     padding: 5px;
   }
 
@@ -664,6 +668,9 @@
 
 .portal-account-row strong {
   font-weight: var(--fw-weight-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .portal-account-row small {
@@ -672,6 +679,7 @@
   font-size: var(--fw-text-micro);
   font-weight: var(--fw-weight-strong);
   line-height: 1.42;
+  overflow-wrap: anywhere;
 }
 
 .portal-account-row {

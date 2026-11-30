@@ -51,6 +51,7 @@ export type ForumContentPluginRecord = {
 
 export type ForumEnv = PortalLivePublisherEnv & {
   PLATFORM_BRAND_JSON?: string;
+  WORKSPACE_MODULES_JSON?: string;
   AUTH_SERVICE_TOKEN?: string;
   AUTH_WORKER_URL?: string;
   DB?: D1Database;

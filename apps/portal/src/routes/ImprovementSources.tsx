@@ -61,6 +61,7 @@ function SourceCard({signalId,source,enabled}:{signalId:string;source:Improvemen
     <time dateTime={source.createdAt}>{new Date(source.createdAt).toLocaleString(locale)}</time>
     {failed && <FeedbackNotice tone="error">{t('improve.source.unavailable')}</FeedbackNotice>}
     {enabled && result && <div className="improvement-source-snapshot">
+      {result.live && <p>{t('improve.source.live')}</p>}
       {result.changed && <FeedbackNotice tone="warning">{t('improve.source.changed')}</FeedbackNotice>}
       {result.snapshot.truncated && <FeedbackNotice>{t('improve.source.truncated')}</FeedbackNotice>}
       <h4>{result.snapshot.title}</h4><p className="improvement-copy">{result.snapshot.content}</p>

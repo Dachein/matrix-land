@@ -18,6 +18,7 @@ import {
 import type { ForumAttachmentInput, ForumContext, ForumDeps, ForumEnv } from "./types.ts";
 import { MAX_FORUM_BODY_CHARS, readNumber, readString } from "./utils.ts";
 import { publicForumActor } from "./anonymousIdentity.ts";
+import { appendForumImprovementIntake } from "../improvements/forumIntake.ts";
 
 export function createForumTopicApi<TEnv extends ForumEnv>(deps: ForumDeps<TEnv>) {
   return {
@@ -155,6 +156,7 @@ export function createForumTopicApi<TEnv extends ForumEnv>(deps: ForumDeps<TEnv>
         topicId
       });
 
+      appendForumImprovementIntake(statements, db, context.env, {id: topicId, type: topicType, anonymous});
       await db.batch(statements);
       await deps.refreshUserJourneyState(db, currentUser.id, context);
       notificationIds.forEach((id) => {

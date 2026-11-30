@@ -5,6 +5,7 @@ import { objectRef, type MapDetail, type MapPage } from "../../src/shared/dataMa
 import type { ImprovementDetail } from "../../src/portal/improvements/api";
 import type { DeliveryView } from "../../src/shared/improvementDelivery";
 import type { VerificationPanel, VerificationReceipt } from "../../src/shared/improvementVerification";
+import type { ReleaseObservationView } from "../../src/shared/improvementRelease";
 
 async function expectInsideViewport(locator: Locator) {
   await expect(locator).toBeVisible();
@@ -399,6 +400,71 @@ for (const [locale,width] of [['en',1360],['zh-CN',320]] as const) {
     await expect(receipt).toContainText(candidateSha256);
     await expectNoHorizontalOverflow(receipt);
     if(width===320)expect(await receipt.evaluate(element=>element.getBoundingClientRect().top>=document.querySelector('.portal-mobile-header')!.getBoundingClientRect().bottom)).toBe(true);
+  });
+}
+
+for (const [locale,width] of [['en',1360],['zh-CN',320]] as const) {
+  test(`reports a recurrence and drafts the next improvement in ${locale} at ${width}px`, async ({page}) => {
+    const en=locale==='en';
+    const id=(n:number)=>'00000000-0000-4000-8000-00000000000'+n;
+    const [originalId,observationId,acceptanceId,deliveryId,recurrenceId]=[1,2,3,4,5].map(id);
+    const observedAt='2026-11-30T00:00:00.000Z';
+    const signal={id:originalId,title:'Studio inbox',description:'The inbox previously failed.',subjectType:'workspace',subjectId:'current',status:'proposed',createdAt:observedAt,mergedInto:null,intakeKind:'portal',intakeContext:'{}'} as const;
+    const originalTask={id:id(6),objective:'Restore the inbox',acceptanceCriteria:'The inbox loads',status:'draft'} as const;
+    const next={...signal,id:recurrenceId,title:'Inbox error returned',description:'The list failed again after reload.',intakeContext:JSON.stringify({eventKind:'release.recurrence.reported',observationId})};
+    const originalReport={signal,task:originalTask,sources:[],merge:null,mergedReports:[],events:[]} satisfies ImprovementDetail;
+    let nextTask:ImprovementDetail['task']=null;
+    const writes:string[]=[];
+    await page.setViewportSize({width,height:720});
+    await page.addInitScript(value=>localStorage.setItem('workspace-ai:locale',value),locale);
+    await mockPortalApis(page);
+    await page.route(/\/api\/improvements(?:\?.*)?$/,route=>route.fulfill({json:{signals:[signal],nextCursor:null}}));
+    await page.route(`**/api/improvements/${originalId}`,route=>route.fulfill({json:originalReport}));
+    await page.route(`**/api/improvements/${recurrenceId}`,route=>route.fulfill({json:{...originalReport,
+      signal:{...next,status:nextTask?'proposed':'received'},task:nextTask}}));
+    await page.route(`**/api/improvements/${recurrenceId}/proposal`,route=>{
+      const {objective,acceptanceCriteria}=route.request().postDataJSON();
+      nextTask={id:id(7),objective,acceptanceCriteria,status:'draft'};
+      return route.fulfill({json:{task:nextTask,replayed:false}});
+    });
+    await page.route(/\/api\/improvements\/[^/]+\/deliveries(?:\?.*)?$/,route=>route.fulfill({json:{
+      revision:2,state:'accepted',currentDeliveryId:deliveryId,readOnly:false,delivery:null,events:[],nextBefore:null
+    } satisfies DeliveryView}));
+    await page.route(`**/api/improvements/${originalId}/release-observations`,route=>route.fulfill({json:{
+      acceptanceId,observations:[{id:observationId,revision:1,acceptanceId,deliveryId,acceptanceRevision:2,outcome:'improved',
+        evidence:'The inbox loaded after release.',recordedAt:observedAt,release:{kind:'portal',deploymentId:id(8),version:'1.0.0',
+          sourceSha256:'a'.repeat(64),artifactSha256:'b'.repeat(64),deployedAt:observedAt,status:'published'}}],
+      latestReleaseStatus:'published',followUps:{related:[],sameApp:[],through:null,moreRelated:false,moreSameApp:false},nextBefore:null
+    } satisfies ReleaseObservationView}));
+    await page.route(`**/api/improvements/${originalId}/release-observations/${observationId}/follow-ups`,route=>{
+      writes.push(route.request().headers()['idempotency-key']!);
+      expect(route.request().postDataJSON()).toEqual({title:next.title,description:next.description});
+      return writes.length===1 ? route.fulfill({status:503,json:{error:'fixture_unavailable'}})
+        : route.fulfill({status:201,json:{id:recurrenceId,replayed:false}});
+    });
+
+    await page.goto('/improvements/'+originalId);
+    await page.getByText(en?'Report that the issue returned':'报告问题复发',{exact:true}).click();
+    const section=page.getByRole('region',{name:en?'Release observations':'发布效果观察',exact:true});
+    await section.getByLabel(en?'Report title':'反馈标题').fill(next.title);
+    const notes=section.getByLabel(en?'What did you observe this time?':'这次观察到了什么？');
+    await notes.fill(next.description);
+    const submit=section.getByRole('button',{name:en?'Save recurrence report':'保存复发反馈'});
+    await submit.click();
+    await expect(section.getByRole('alert')).toBeVisible();
+    await expect(notes).toHaveValue(next.description);
+    await submit.click();
+    await section.getByRole('link',{name:en?'Open the new report':'打开新反馈'}).click();
+    expect(writes).toEqual([writes[0],writes[0]]);
+    expect(writes[0]).toBeTruthy();
+    await expect(page.getByRole('heading',{name:next.title,exact:true})).toBeVisible();
+    await expect(page.getByRole('link',{name:en?'View the original release observation':'查看原发布观察'})).toHaveAttribute('href',
+      '/data-map?'+new URLSearchParams({ref:objectRef({kind:'release_observation',id:observationId})}));
+    await page.getByLabel(en?'Objective':'目标',{exact:false}).fill('Prevent the repeated inbox error');
+    await page.getByLabel(en?'Acceptance criteria':'验收标准',{exact:false}).fill('The inbox loads twice after a refresh');
+    await page.getByRole('button',{name:en?'Create task draft':'创建任务草稿',exact:true}).click();
+    await expect(page.getByText('Prevent the repeated inbox error',{exact:true})).toBeVisible();
+    await expectNoHorizontalOverflow(page.locator('.improvements-content'));
   });
 }
 

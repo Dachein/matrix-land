@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, ButtonLink } from '../../../../src/portal/components/Button';
 import { FeedbackNotice } from '../../../../src/portal/components/FeedbackNotice';
-import { FormField, SelectInput, TextArea } from '../../../../src/portal/components/FormField';
+import { FormField, SelectInput, TextArea, TextInput } from '../../../../src/portal/components/FormField';
 import { useDeliveryI18n } from '../../../../src/portal/i18n/useDeliveryI18n';
 import { ImprovementError } from '../../../../src/portal/improvements/api';
 import type { ReleaseEvidence, ReleaseFollowUp, ReleaseFollowUps, ReleaseObservationInput, ReleaseObservationView } from '../../../../src/shared/improvementRelease';
@@ -124,6 +124,7 @@ export function ImprovementReleaseObservations({signalId, scope, deliveryRevisio
             <ReleaseFollowUpsSummary results={view.followUps} />
           </div>}
           {index > 0 && view.followUps && <HistoricalReleaseFollowUps signalId={signalId} observationId={entry.id} />}
+          {view.followUps && !disabled && <ReleaseRecurrenceForm signalId={signalId} observationId={entry.id} />}
         </li>
       )}</ol>}
       {view.nextBefore && <Button size="compact" disabled={unavailable} onClick={() => setBefore(view.nextBefore!)}>{t('more')}</Button>}
@@ -144,6 +145,49 @@ export function ImprovementReleaseObservations({signalId, scope, deliveryRevisio
       </form>}
     </>}
   </section>;
+}
+
+function ReleaseRecurrenceForm({signalId,observationId}:{signalId:string;observationId:string}) {
+  const {t}=useDeliveryI18n();
+  const [title,setTitle]=useState(''), [description,setDescription]=useState('');
+  const [saved,setSaved]=useState<string>(), [working,setWorking]=useState(false), [failed,setFailed]=useState(false);
+  const attempt=useRef<{body:string;key:string}|undefined>(undefined);
+  const request=useRef<AbortController|undefined>(undefined);
+  useEffect(()=>()=>request.current?.abort(),[]);
+
+  async function submit(event:FormEvent) {
+    event.preventDefault();
+    if(request.current||saved||!title.trim()||!description.trim())return;
+    const body=JSON.stringify({title:title.trim(),description:description.trim()});
+    if(attempt.current?.body!==body)attempt.current={body,key:crypto.randomUUID()};
+    const controller=new AbortController();
+    request.current=controller;
+    setWorking(true);
+    setFailed(false);
+    try {
+      const result=await releaseRequest<{id:string}>(signalId,'/'+encodeURIComponent(observationId)+'/follow-ups',{
+        signal:controller.signal,method:'POST',headers:{'content-type':'application/json','idempotency-key':attempt.current.key},body
+      });
+      if(!controller.signal.aborted)setSaved(result.id);
+    } catch {
+      if(!controller.signal.aborted)setFailed(true);
+    } finally {
+      request.current=undefined;
+      if(!controller.signal.aborted)setWorking(false);
+    }
+  }
+
+  return <details className="release-follow-ups">
+    <summary>{t('releaseRecurrenceTitle')}</summary>
+    {saved ? <FeedbackNotice tone="info" actions={<ButtonLink size="compact" href={portalRoutePath({page:'improvements',signalId:saved})}>{t('releaseRecurrenceOpen')}</ButtonLink>}>{t('releaseRecurrenceSaved')}</FeedbackNotice>
+     : <form className="improvement-form" onSubmit={submit}>
+        <p>{t('releaseRecurrenceHelp')}</p>
+        <FormField label={t('releaseRecurrenceSubject')} required><TextInput maxLength={160} value={title} disabled={working} onChange={event=>setTitle(event.target.value)}/></FormField>
+        <FormField label={t('releaseRecurrenceDescription')} required><TextArea maxLength={8000} rows={3} value={description} disabled={working} onChange={event=>setDescription(event.target.value)}/></FormField>
+        {failed&&<FeedbackNotice tone="error">{t('releaseRecurrenceError')}</FeedbackNotice>}
+        <Button type="submit" isLoading={working} disabled={!title.trim()||!description.trim()}>{t('releaseRecurrenceSubmit')}</Button>
+      </form>}
+  </details>;
 }
 
 function HistoricalReleaseFollowUps({signalId, observationId}: {signalId: string; observationId: string}) {
@@ -187,10 +231,11 @@ function ReleaseFollowUpsSummary({results}: {results: ReleaseFollowUps}) {
     </>;
   }
   return <>
+    {group(t('releaseRecurrenceReports'),results.recurrences??[],Boolean(results.moreRecurrences))}
     <p>{t('releaseFollowUpHelp')}</p>
     {results.through && <p>{t('releaseFollowUpThrough')} <time dateTime={results.through}>{new Date(results.through).toLocaleString(locale)}</time></p>}
     {group(t('releaseFollowUpRelated'), results.related, results.moreRelated)}
     {group(t('releaseFollowUpSameApp'), results.sameApp, results.moreSameApp)}
-    {!results.related.length && !results.sameApp.length && <p>{t('releaseFollowUpEmpty')}</p>}
+    {!results.related.length && !results.sameApp.length && !results.recurrences?.length && <p>{t('releaseFollowUpEmpty')}</p>}
   </>;
 }

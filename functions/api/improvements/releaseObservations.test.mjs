@@ -21,6 +21,7 @@ import { signAppsToken } from '../appsProxy/tokenSigner.ts';
 import { callPublicMcpTool } from '../../../workers/mcp/src/tools.ts';
 import { handleWorkspaceMcpWorkerRequest } from '../../../workers/mcp/src/worker.ts';
 import { signMcpAccessToken } from '../../../workers/auth/src/token.ts';
+import {recurrenceIndex} from './releaseRecurrences.ts';
 
 const bundle = await build({entryPoints:['workers/apps/src/worker.ts'],bundle:true,write:false,format:'esm',platform:'neutral',logLevel:'silent'});
 const {handleAppsWorkerRequest} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
@@ -32,7 +33,7 @@ async function fixture(t) {
   const core=new TestD1('schemas/core/0004_improvements.sql'), apps=new TestD1('schemas/apps/0001_initial.sql');
   t.after(()=>{core.database.close();apps.database.close();});
   core.database.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY,status TEXT NOT NULL DEFAULT 'active');INSERT INTO users(id) VALUES('alice'),('bob');");
-  for(const file of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql','0016_improvement_release_observations.sql','0017_release_observation_map_index.sql','0019_improvement_release_follow_ups.sql','0020_portal_release_receipts.sql']){
+  for(const file of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql','0016_improvement_release_observations.sql','0017_release_observation_map_index.sql','0019_improvement_release_follow_ups.sql','0020_portal_release_receipts.sql','0021_improvement_release_recurrences.sql']){
     core.database.exec(readFileSync('schemas/core/'+file,'utf8'));
   }
   for(const appId of ['studio','other']){
@@ -301,6 +302,79 @@ test('observation pages are bounded and reject conflicting deployment metadata',
   await assert.rejects(f.api.read(f.ctx(),f.signal.id),{status:502,message:'release_source_invalid'});
 });
 
+test('a reported recurrence starts a new private round and remains anchored outside the original time window',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(timestamp)});
+  const f=await fixture(t), accepted=await f.reviews('accepted',1);
+  const first=await f.api.submit(f.ctx(f.payload(accepted.eventId)),f.signal.id);
+  t.mock.timers.tick(1000);
+  const second=await f.api.submit(f.ctx(f.payload(accepted.eventId)),f.signal.id);
+  t.mock.timers.tick(1000);
+  const data={title:'Inbox returned to the error state',description:'Private reproduction notes.'};
+  const route='improvements/'+f.signal.id+'/release-observations/'+first.id+'/follow-ups';
+  const services={improvementReleaseObservationsApi:f.api};
+  const write=()=>f.ctx(data,{key:'recurrence-test-1'});
+  const created=await dispatchImprovementRoutes(write(),services,route);
+  assert.equal(created.status,201);
+  assert.match(created.headers.get('cache-control'),/private, no-store/);
+  const {id}=await created.json();
+  assert.deepEqual(await (await dispatchImprovementRoutes(write(),services,route)).json(),{id,replayed:true});
+  await assert.rejects(()=>f.api.reportRecurrence(write(),f.signal.id,second.id),{status:409});
+  const detail=await f.improvements.detail(f.ctx(),id);
+  assert.equal(detail.signal.subjectType,'app');
+  assert.equal(detail.signal.subjectId,'studio');
+  assert.equal(detail.signal.description,data.description);
+  assert.equal(detail.task,null);
+  assert.equal(detail.events.length,1);
+  assert.equal((await f.deliveries.read(f.ctx(),f.signal.id)).state,'accepted');
+  await f.improvements.propose(f.ctx({objective:'Fix recurring inbox error',acceptanceCriteria:'Retry after opening twice'}),id);
+  assert.equal((await f.improvements.detail(f.ctx(),id)).task.status,'draft');
+  const earlier=await f.api.followUps(f.ctx(),f.signal.id,first.id);
+  assert.equal(earlier.recurrences[0].id,id);
+  assert(earlier.recurrences[0].receivedAt>earlier.through);
+  assert.doesNotMatch(JSON.stringify(earlier),/Private reproduction/);
+  const later=await f.api.followUps(f.ctx(),f.signal.id,second.id);
+  assert.deepEqual(later.recurrences,[]);
+  assert.deepEqual(later.sameApp,[]);
+
+  const from=objectRef({kind:'feedback',id}),to=objectRef({kind:'release_observation',id:first.id});
+  for(const ref of [from,to])assert.deepEqual((await f.dataMapApi.detail(f.ctx(),ref)).edges.find(edge=>edge.kind==='recurs_after'),{from,to,kind:'recurs_after'});
+  const agent=await callPublicMcpTool('improvement_read',{action:'release_follow_ups',id:f.signal.id,observationId:first.id},f.env,
+    {sub:'alice',scopes:['workspace:improvements:read']});
+  assert.equal(agent.followUps.recurrences[0].id,id);
+  assert.doesNotMatch(JSON.stringify(agent),/Private reproduction/);
+
+  const explain=f.core.database.prepare(`EXPLAIN QUERY PLAN SELECT id FROM improvement_signals
+    WHERE author_user_id=? AND intake_kind='portal' AND (${recurrenceIndex})=? ORDER BY created_at DESC,id DESC LIMIT 6`).all('alice',first.id);
+  assert(explain.some(row=>row.detail.includes('improvement_signals_release_recurrences')));
+  assert(!explain.some(row=>row.detail.includes('TEMP B-TREE')));
+  await assert.rejects(()=>f.improvements.detail(f.ctx(undefined,{user:'bob'}),id),{status:404});
+  f.apps.database.exec("UPDATE apps_apps SET owner_user_id='bob' WHERE id='studio'");
+  assert(!(await f.dataMapApi.detail(f.ctx(),from)).edges.some(edge=>edge.kind==='recurs_after'));
+  await assert.rejects(()=>f.api.reportRecurrence(write(),f.signal.id,first.id),{status:404});
+});
+
+test('recurrence intake rejects authority spoofing and rolls back a failed event write',async t=>{
+  const f=await fixture(t), accepted=await f.reviews('accepted',1);
+  const {id}=await f.api.submit(f.ctx(f.payload(accepted.eventId)),f.signal.id);
+  const input={title:'Issue returned',description:'The same action broke.'};
+  const submit=(data=input,options={})=>f.api.reportRecurrence(f.ctx(data,options),f.signal.id,id);
+  await assert.rejects(submit(input,{user:'bob'}),{status:404});
+  await assert.rejects(submit(input,{user:''}),{status:401});
+  await assert.rejects(submit({...input,subjectId:'other'}),{status:400});
+  await assert.rejects(submit(input,{headers:{origin:'https://unrelated.test'}}),{status:403});
+  f.core.database.exec("CREATE TRIGGER recurrence_failed_event BEFORE INSERT ON improvement_events BEGIN SELECT RAISE(ABORT,'event_failed'); END");
+  await assert.rejects(submit(),/event_failed/);
+  assert.equal(f.core.database.prepare("SELECT COUNT(*) AS n FROM improvement_signals WHERE request_key LIKE 'recurrence:%'").get().n,0);
+  f.core.database.exec('DROP TRIGGER recurrence_failed_event');
+  const {signal:target}=await f.improvements.create(f.ctx({title:'Canonical report',description:'Same issue.'}));
+  f.beforeRead(async()=>{
+    f.beforeRead(undefined);
+    await f.improvements.merge(f.ctx({targetId:target.id,reason:'Canonical duplicate'}),f.signal.id);
+  });
+  await assert.rejects(submit(),{status:409});
+  assert.equal(f.core.database.prepare("SELECT COUNT(*) AS n FROM improvement_signals WHERE request_key LIKE 'recurrence:%'").get().n,0);
+});
+
 test('follow-ups track receipt windows and move an App report into the related list when merged', async t => {
   t.mock.timers.enable({apis: ['Date'], now: new Date(timestamp)});
   const f = await fixture(t);
@@ -358,7 +432,7 @@ test('follow-up lists are bounded and reject inaccessible or changed release evi
   const f = await fixture(t), acceptance = await f.reviews('accepted',1);
   const receipt = await f.api.submit(f.ctx(f.payload(acceptance.eventId)),f.signal.id);
   const read = (context=f.ctx(), observationId=receipt.id) => f.api.followUps(context,f.signal.id,observationId);
-  assert.deepEqual(await read(),{through:null,related:[],sameApp:[],moreRelated:false,moreSameApp:false});
+  assert.deepEqual(await read(),{through:null,related:[],sameApp:[],moreRelated:false,moreSameApp:false,recurrences:[],moreRecurrences:false});
   for (let index=0; index<7; index++) {
     t.mock.timers.tick(1000);
     await f.improvements.create(f.ctx({title:'App '+index,description:'Body',subjectType:'app',subjectId:'studio'}));

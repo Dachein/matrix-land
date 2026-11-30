@@ -1,9 +1,10 @@
-import { appReleaseEvidenceSchema, releaseCoordinate, releaseEvidenceSchema, releaseObservationInputSchema, type ReleaseFollowUp, type ReleaseFollowUps, type ReleaseObservation, type ReleaseObservationView } from '../../../src/shared/improvementRelease.ts';
+import { appReleaseEvidenceSchema, releaseCoordinate, releaseEvidenceSchema, releaseObservationInputSchema, releaseRecurrenceEvent, releaseRecurrenceInput, type ReleaseFollowUp, type ReleaseFollowUps, type ReleaseObservation, type ReleaseObservationView } from '../../../src/shared/improvementRelease.ts';
 import type { PagesContext } from '../env.ts';
 import { HttpError, requireDb } from '../http.ts';
 import { body, requestKey } from './service.ts';
 import type { readAppReleaseEvidence, ReleaseReaderUser } from './releaseSource.ts';
 import {readPortalReleaseEvidence} from './portalReleaseSource.ts';
+import {readReleaseRecurrences, recurrenceIndex} from './releaseRecurrences.ts';
 
 type Dependencies = {
   resolveCurrentUser(context: PagesContext): Promise<ReleaseReaderUser>;
@@ -23,6 +24,14 @@ const followUpSource = `CASE
   ELSE s.intake_kind END`;
 const followUpJson = "json_group_array(json_object('id',id,'title',title,'receivedAt',created_at,'source',source))";
 
+function releasePost(request: Request) {
+  const origin = request.headers.get('origin');
+  if ((origin && origin !== new URL(request.url).origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
+    throw new HttpError(403, 'release_origin_invalid');
+  }
+  if (!request.headers.get('content-type')?.toLowerCase().includes('application/json')) throw new HttpError(415, 'release_json_required');
+}
+
 async function readFollowUps(db: D1Database, userId: string, signalId: string, taskId: string, entry: ReleaseObservation): Promise<ReleaseFollowUps | null> {
   // Use the time each report was received as the feedback window boundary.
   // Both lists use one snapshot so a report moving between them appears once.
@@ -41,6 +50,7 @@ async function readFollowUps(db: D1Database, userId: string, signalId: string, t
         SELECT s.id, s.title, s.created_at, ${followUpSource} AS source
         FROM improvement_merges m JOIN improvement_signals s ON s.id=m.source_signal_id
         WHERE m.target_signal_id=? AND m.author_user_id=? AND s.author_user_id=?
+          AND (${recurrenceIndex}) IS NULL
           AND (s.subject_type IN ('workspace','agent') OR (s.subject_type='app' AND s.subject_id=?))
           AND s.created_at>? AND s.created_at<=COALESCE(boundary.through,'9999-12-31T23:59:59.999Z')
         ORDER BY s.created_at DESC, s.id DESC LIMIT ?
@@ -48,6 +58,7 @@ async function readFollowUps(db: D1Database, userId: string, signalId: string, t
       (SELECT ${followUpJson} FROM (
         SELECT s.id, s.title, s.created_at, ${followUpSource} AS source FROM improvement_signals s
         WHERE s.subject_type='app' AND s.author_user_id=? AND s.subject_id=? AND s.id<>?
+          AND (${recurrenceIndex}) IS NULL
           AND s.created_at>? AND s.created_at<=COALESCE(boundary.through,'9999-12-31T23:59:59.999Z')
           AND NOT EXISTS(SELECT 1 FROM improvement_merges m WHERE m.source_signal_id=s.id)
         ORDER BY s.created_at DESC, s.id DESC LIMIT ?
@@ -61,7 +72,8 @@ async function readFollowUps(db: D1Database, userId: string, signalId: string, t
   const related = JSON.parse(row.related) as ReleaseFollowUp[], sameApp = JSON.parse(row.sameApp) as ReleaseFollowUp[];
   return {
     through: row.through, related: related.slice(0, followUpLimit), sameApp: sameApp.slice(0, followUpLimit),
-    moreRelated: related.length > followUpLimit, moreSameApp: sameApp.length > followUpLimit
+    moreRelated: related.length > followUpLimit, moreSameApp: sameApp.length > followUpLimit,
+    ...await readReleaseRecurrences(db,userId,entry.id)
   };
 }
 
@@ -112,8 +124,7 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
     return current;
   }
 
-  async function readObservationFollowUps(context: PagesContext, signalId: string, observationId: string) {
-    const {user, db, task} = await owned(context, signalId);
+  async function checkedObservation(context: PagesContext, observationId: string, {user,db,task}: Awaited<ReturnType<typeof owned>>) {
     if (task.merged) throw new HttpError(404, 'release_follow_ups_not_found');
     const row = await db.prepare(`
       SELECT r.*, a.delivery_id, a.revision AS acceptance_revision FROM improvement_release_observations r
@@ -123,6 +134,11 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
     if (!row) throw new HttpError(404, 'release_follow_ups_not_found');
     const entry = observation(row);
     const current = await verifyObservedRelease(context, user, task.appId, entry);
+    return {user,db,task,entry,current};
+  }
+
+  async function readObservationFollowUps(context: PagesContext, signalId: string, observationId: string) {
+    const {user,db,task,entry,current}=await checkedObservation(context,observationId,await owned(context,signalId));
     const followUps = await readFollowUps(db, user.id, signalId, task.id, entry);
     if (!followUps) throw new HttpError(404, 'release_follow_ups_not_found');
     return {observation:entry, currentReleaseStatus:current.status, followUps};
@@ -164,13 +180,41 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
       return (await readObservationFollowUps(context, signalId, observationId)).followUps;
     },
 
+    async reportRecurrence(context: PagesContext, signalId: string, observationId: string) {
+      const source=await owned(context,signalId);
+      releasePost(context.request);
+      const key = 'recurrence:' + requestKey(context.request);
+      const parsed = releaseRecurrenceInput.safeParse(await body(context.request));
+      if (!parsed.success) throw new HttpError(400,'invalid_improvement_input');
+      const {user,db,task}=await checkedObservation(context,observationId,source);
+      const {title,description}=parsed.data;
+      const intake=JSON.stringify({eventKind:releaseRecurrenceEvent,observationId});
+      const id=crypto.randomUUID(), now=new Date().toISOString();
+      await db.batch([
+        db.prepare(`INSERT INTO improvement_signals
+          (id,author_user_id,request_key,title,description,subject_type,subject_id,created_at,intake_kind,intake_context_json)
+          SELECT ?,s.author_user_id,?,?,?,s.subject_type,s.subject_id,?,'portal',?
+          FROM improvement_release_observations r JOIN improvement_tasks t ON t.id=r.task_id AND t.author_user_id=r.author_user_id
+          JOIN improvement_signals s ON s.id=t.signal_id AND s.author_user_id=r.author_user_id
+          JOIN users u ON u.id=s.author_user_id AND u.status='active'
+          WHERE r.id=? AND t.id=? AND s.id=? AND s.author_user_id=?
+            AND NOT EXISTS(SELECT 1 FROM improvement_merges WHERE source_signal_id=s.id)
+          ON CONFLICT(author_user_id,request_key) DO NOTHING`).bind(id,key,title,description,now,intake,observationId,task.id,signalId,user.id),
+        db.prepare(`INSERT INTO improvement_events
+          (id,signal_id,actor_user_id,kind,created_at,actor_kind,actor_context_json)
+          SELECT ?,id,author_user_id,'signal.received',created_at,intake_kind,intake_context_json
+          FROM improvement_signals WHERE id=?`).bind(crypto.randomUUID(),id)
+      ]);
+      const saved=await db.prepare(`SELECT id,title,description,intake_context_json AS intake FROM improvement_signals
+        WHERE author_user_id=? AND request_key=?`).bind(user.id,key).first<{id:string;title:string;description:string;intake:string}>();
+      if (!saved) throw new HttpError(409,'release_recurrence_changed');
+      if (saved.title!==title || saved.description!==description || saved.intake!==intake) throw new HttpError(409,'idempotency_key_conflict');
+      return {id:saved.id,replayed:saved.id!==id};
+    },
+
     async submit(context: PagesContext, signalId: string) {
       const { user, db, task } = await owned(context, signalId);
-      const origin = context.request.headers.get('origin');
-      if ((origin && origin !== new URL(context.request.url).origin) || context.request.headers.get('sec-fetch-site') === 'cross-site') {
-        throw new HttpError(403, 'release_origin_invalid');
-      }
-      if (!context.request.headers.get('content-type')?.toLowerCase().includes('application/json')) throw new HttpError(415, 'release_json_required');
+      releasePost(context.request);
       const key = requestKey(context.request), input = releaseObservationInputSchema.safeParse(await body(context.request));
       if (!input.success) throw new HttpError(400, 'release_input_invalid');
       const data = input.data, inputJson = JSON.stringify(data);

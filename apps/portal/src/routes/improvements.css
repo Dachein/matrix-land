@@ -21,6 +21,11 @@
 .improvement-history li { padding: 8px 0; }
 .improvement-history time { display: block; margin-top: 4px; color: var(--portal-muted); font-size: 12px; }
 .improvement-history li > code { display: block; overflow-wrap: anywhere; margin-block: var(--fw-space-1); }
+.release-follow-ups { margin-block-start: var(--fw-space-3); padding-block-start: var(--fw-space-3); border-block-start: 1px solid var(--portal-line); }
+.release-follow-ups h5 { margin: 0; }
+.release-follow-ups summary { cursor: pointer; font-weight: var(--fw-weight-strong); }
+.release-follow-ups ul { list-style: none; padding-inline-start: 0; }
+.release-follow-ups li > a { max-inline-size: 100%; white-space: normal; text-align: start; }
 @media (max-width: 860px) { .portal-improvements { padding: 20px 16px; } }
 @container (max-width: 740px) {
   .improvements-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }

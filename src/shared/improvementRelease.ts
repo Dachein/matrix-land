@@ -27,9 +27,23 @@ export type ReleaseObservation = Pick<ReleaseObservationInput, 'acceptanceId' | 
   release: AppReleaseEvidence;
   recordedAt: string;
 };
+export type ReleaseFollowUp = {
+  id: string;
+  title: string;
+  receivedAt: string;
+  source: 'forum' | 'portal' | 'mcp' | 'runtime';
+};
+export type ReleaseFollowUps = {
+  through: string | null;
+  related: ReleaseFollowUp[];
+  sameApp: ReleaseFollowUp[];
+  moreRelated: boolean;
+  moreSameApp: boolean;
+};
 export type ReleaseObservationView = {
   acceptanceId: string | null;
   observations: ReleaseObservation[];
   latestReleaseStatus: AppReleaseEvidence['status'] | null;
+  followUps: ReleaseFollowUps | null;
   nextBefore: number | null;
 };

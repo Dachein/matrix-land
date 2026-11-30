@@ -32,9 +32,12 @@ class D1Adapter {
   constructor(database) { this.database = database; }
   prepare(sql) { return new Statement(this.database.prepare(sql)); }
   async batch(statements) {
-    const output = [];
-    for (const statement of statements) output.push(await statement.run());
-    return output;
+    this.database.exec("BEGIN");
+    try {
+      const output = statements.map(statement => statement.run());
+      this.database.exec("COMMIT");
+      return output;
+    } catch (error) { this.database.exec("ROLLBACK"); throw error; }
   }
 }
 
@@ -43,7 +46,7 @@ class Statement {
   bind(...params) { return new Statement(this.statement, params); }
   async all() { return { results: this.statement.all(...this.params) }; }
   async first() { return this.statement.get(...this.params) ?? null; }
-  async run() { this.statement.run(...this.params); return { success: true }; }
+  run() { return { success: true, meta: { changes: Number(this.statement.run(...this.params).changes) } }; }
 }
 
 function database() {

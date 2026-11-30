@@ -9,7 +9,7 @@ export async function callMateRuntime(
   principal: Principal,
   mateId: string,
   path: string,
-  options: { body?: Record<string, unknown>; method?: "GET" | "POST" } = {}
+  options: { body?: Record<string, unknown>; method?: "GET" | "POST"; idempotencyKey?: string } = {}
 ) {
   const secret = env.MATE_RUNTIME_JWT_SECRET?.trim();
   if (!secret || secret.length < 32) throw new HttpError(503, "mate_runtime_jwt_secret_not_configured");
@@ -34,6 +34,7 @@ export async function callMateRuntime(
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${token}`,
+      ...(options.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {}),
       ...(options.body ? { "Content-Type": "application/json" } : {})
     },
     method: options.method ?? "GET"

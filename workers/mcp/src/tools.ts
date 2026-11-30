@@ -794,6 +794,7 @@ export async function callMcpTool(
     assertScope(principal, APPS_MATE_READ_SCOPES);
     const mateId = requireArg(args.mateId, "missing_mate_id");
     const created = await callMateRuntime(env, principal, mateId, "/tasks", {
+      ...(readOptionalString(args.idempotencyKey) ? { idempotencyKey: readOptionalString(args.idempotencyKey) } : {}),
       body: {
         instruction: requireText(args.instruction, "missing_mate_instruction", 12_000),
         channel: "mate_call",
@@ -808,11 +809,27 @@ export async function callMcpTool(
     });
     const task = isRecord(created.task) ? created.task : {};
     const taskId = requireArg(task.id, "mate_runtime_task_missing");
-    const started = await callMateRuntime(env, principal, mateId, `/tasks/${encodeURIComponent(taskId)}/run`, {
-      method: "POST",
-      ...(args.waitForConclusion === false ? {body:{background:true}} : {})
-    });
+    if (task.status !== "queued") return { ...created, taskId, threadId: task.threadId, mateCallId: task.mateCallId };
+    let started: Record<string, unknown>;
+    try {
+      started = await callMateRuntime(env, principal, mateId, `/tasks/${encodeURIComponent(taskId)}/run`, {
+        method: "POST",
+        ...(args.waitForConclusion === false ? {body:{background:true}} : {})
+      });
+    } catch (error) {
+      // Another retry can claim the same queued Task between admission and run.
+      // Return its current state; do not restart it or hide real execution errors.
+      if (!(error instanceof HttpError && error.status === 409 && error.code === "task_not_queued")) throw error;
+      started = await callMateRuntime(env, principal, mateId, `/tasks/${encodeURIComponent(taskId)}`);
+    }
     return {...started,taskId,threadId:task.threadId,mateCallId:task.mateCallId};
+  }
+
+  if (name === "mate_call_cancel") {
+    assertScope(principal, APPS_MATE_READ_SCOPES);
+    const mateId = requireArg(args.mateId, "missing_mate_id");
+    const taskId = requireArg(args.taskId, "missing_mate_task_id");
+    return callMateRuntime(env, principal, mateId, `/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST" });
   }
 
   if (name === "mate_call_receipt") {

@@ -253,12 +253,13 @@ const PUBLIC_TOOL_SPECS: PublicToolSpec[] = [
   })),
   {
     name: "mate_call",
-    description: "Start, reply to, follow, or list current-user work Threads. The returned threadId and Mate Call ID preserve continuity across Agent calls and email replies; taskId identifies one execution. User identity comes from the MCP connection.",
+    description: "Start, reply to, follow, or list current-user work Threads, or cancel a queued Task. Use idempotencyKey on start retries. threadId and Mate Call ID preserve continuity across Agent calls and email; taskId identifies one execution. User identity comes from the MCP connection.",
     scopes: ["workspace:apps:read", "workspace:apps:write"],
     actions: [
       { action: "start", internalName: "mate_call_start" },
       { action: "follow", internalName: "mate_call_follow" },
       { action: "list", internalName: "mate_call_list" },
+      { action: "cancel", internalName: "mate_call_cancel" },
       { action: "receipt", internalName: "mate_call_receipt" }
     ]
   },

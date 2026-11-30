@@ -217,12 +217,23 @@ export async function createTask(
   principal: RuntimePrincipal,
   mode: RuntimeMode,
   input: Record<string, unknown>,
-  options: { allowInternalSchedule?: boolean; internalToolTask?: boolean; idempotencyId?: string } = {}
+  options: { allowInternalSchedule?: boolean; internalToolTask?: boolean; idempotencyId?: string; requestDigest?: string; replayOnly?: boolean } = {}
 ) {
   rejectCallerIdentityFields(input);
   if (options.idempotencyId) {
     const existing = await db.prepare("SELECT id FROM mate_tasks WHERE mate_id=? AND user_id=? AND runtime_mode=? AND id=?").bind(definition.mate.id,principal.userId,mode,options.idempotencyId).first();
-    if (existing) return readTask(db,definition.mate.id,principal,mode,options.idempotencyId);
+    if (existing) {
+      if (options.requestDigest) {
+        const receipt = await db.prepare(`SELECT payload_json FROM mate_task_events
+          WHERE mate_id=? AND user_id=? AND runtime_mode=? AND task_id=? AND sequence=1 AND type='mate.task.created'`)
+          .bind(definition.mate.id, principal.userId, mode, options.idempotencyId).first<{ payload_json: string }>();
+        if (!receipt || recordFromUnknown(parseJson(receipt.payload_json)).requestDigest !== options.requestDigest) {
+          throw new RuntimeHttpError(409, "task_idempotency_conflict");
+        }
+      }
+      return readTask(db,definition.mate.id,principal,mode,options.idempotencyId);
+    }
+    if (options.replayOnly) throw new RuntimeHttpError(410, "task_admission_gone");
   }
   const instruction = text(input.instruction).trim().slice(0, 12_000);
   if (!instruction) throw new RuntimeHttpError(400, "task_instruction_required");
@@ -242,6 +253,7 @@ export async function createTask(
   if (mode === "live" && conversationChannel && !conversationId) {
     const conversation = await createConversation(db, definition.mate.id, principal, mode, {
       channel,
+      ...(options.idempotencyId ? { conversationId: `conv_${await sha256Hex(options.idempotencyId)}` } : {}),
       title: instruction.slice(0, 80)
     });
     conversationId = String(conversation.id);
@@ -322,7 +334,8 @@ export async function createTask(
     db.prepare(`
       INSERT INTO mate_task_events (mate_id, user_id, runtime_mode, task_id, run_id, sequence, type, payload_json, created_at)
       VALUES (?, ?, ?, ?, NULL, 1, 'mate.task.created', ?, ?)
-    `).bind(definition.mate.id, principal.userId, mode, id, JSON.stringify({ channel, mode, releaseId: definition.release.id, sessionId }), now),
+    `).bind(definition.mate.id, principal.userId, mode, id, JSON.stringify({ channel, mode, releaseId: definition.release.id, sessionId,
+      ...(options.requestDigest ? { requestDigest: options.requestDigest } : {}) }), now),
     ...(conversationId ? [
       db.prepare(`
         UPDATE mate_conversations SET updated_at = ?
@@ -380,35 +393,52 @@ export async function startTask(
       expectedReleaseId: row.release_id
     });
   }
-  if (row.thread_id) {
-    await db.prepare(`UPDATE mate_work_threads SET active_task_id=? WHERE id=? AND (active_task_id IS NULL OR active_task_id=?)
-      AND NOT EXISTS(SELECT 1 FROM mate_tasks WHERE thread_id=? AND status IN ('queued','running') AND rowid<(SELECT rowid FROM mate_tasks WHERE id=? AND mate_id=? AND user_id=? AND runtime_mode=?))`)
-      .bind(taskId,row.thread_id,taskId,row.thread_id,taskId,mateId,principal.userId,mode).run();
-    const lock=await readWorkThread(db,{mateId,userId:principal.userId,mode},row.thread_id);
-    if(lock.activeTaskId!==taskId) throw new RuntimeHttpError(409,"thread_busy");
-  }
   const now = new Date().toISOString();
-  const sequence = await nextEventSequence(db, mateId, principal.userId, mode, taskId);
   const attempt = Number(row.attempt_count || 0) + 1;
   const runId = `run_${randomId()}`;
+  // The thread lease and task claim must share the transaction. A cancelled
+  // task cannot acquire a late lease, and only the winner creates a Run/event.
   await db.batch([
+    ...(row.thread_id ? [db.prepare(`
+      UPDATE mate_work_threads SET active_task_id = ?
+      WHERE id = ? AND mate_id = ? AND user_id = ? AND runtime_mode = ?
+        AND (active_task_id IS NULL OR active_task_id = ?)
+        AND EXISTS (SELECT 1 FROM mate_tasks WHERE mate_id = ? AND user_id = ? AND runtime_mode = ?
+          AND id = ? AND status = 'queued' AND release_id = ?)
+        AND NOT EXISTS (SELECT 1 FROM mate_tasks WHERE thread_id = ? AND status IN ('queued','running')
+          AND rowid < (SELECT rowid FROM mate_tasks WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ?))
+    `).bind(taskId, row.thread_id, mateId, principal.userId, mode, taskId,
+      mateId, principal.userId, mode, taskId, expectedReleaseId,
+      row.thread_id, mateId, principal.userId, mode, taskId)] : []),
+    db.prepare(`
+      UPDATE mate_tasks SET status = 'running', active_run_id = ?, attempt_count = ?, updated_at = ?
+      WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ?
+        AND status = 'queued' AND release_id = ? AND attempt_count = ?
+        AND (thread_id IS NULL OR EXISTS (SELECT 1 FROM mate_work_threads
+          WHERE id = mate_tasks.thread_id AND active_task_id = mate_tasks.id))
+    `).bind(runId, attempt, now, mateId, principal.userId, mode, taskId, expectedReleaseId, Number(row.attempt_count || 0)),
     db.prepare(`
       INSERT INTO mate_task_runs (
         mate_id, user_id, runtime_mode, task_id, id, attempt, status, release_id, started_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)
-    `).bind(mateId, principal.userId, mode, taskId, runId, attempt, row.release_id, now),
-    db.prepare(`
-      UPDATE mate_tasks SET status = 'running', active_run_id = ?, attempt_count = ?, updated_at = ?
-      WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ? AND status = 'queued'
-    `).bind(runId, attempt, now, mateId, principal.userId, mode, taskId),
+      ) SELECT mate_id, user_id, runtime_mode, id, ?, attempt_count, 'running', release_id, ?
+        FROM mate_tasks WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ? AND active_run_id = ?
+    `).bind(runId, now, mateId, principal.userId, mode, taskId, runId),
     db.prepare(`
       INSERT INTO mate_task_events (mate_id, user_id, runtime_mode, task_id, run_id, sequence, type, payload_json, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'mate.task.started', ?, ?)
-    `).bind(mateId, principal.userId, mode, taskId, runId, sequence, JSON.stringify({ attempt }), now)
+      SELECT mate_id, user_id, runtime_mode, id, active_run_id,
+        (SELECT COALESCE(MAX(sequence), 0) + 1 FROM mate_task_events WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND task_id = ?),
+        'mate.task.started', ?, ?
+      FROM mate_tasks WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ? AND active_run_id = ?
+    `).bind(mateId, principal.userId, mode, taskId, JSON.stringify({ attempt }), now,
+      mateId, principal.userId, mode, taskId, runId)
   ]);
+  const claimed = await readTaskRow(db, mateId, principal.userId, mode, taskId);
+  if (claimed.active_run_id !== runId || claimed.status !== "running") {
+    throw new RuntimeHttpError(409, claimed.status === "queued" && claimed.thread_id ? "thread_busy" : "task_not_queued");
+  }
   return {
     run: { id: runId, taskId, attempt, status: "running", releaseId: row.release_id, startedAt: now },
-    task: await readTask(db, mateId, principal, mode, taskId)
+    task: taskFromRow(claimed)
   };
 }
 
@@ -418,10 +448,12 @@ export async function concludeTask(
   userId: string,
   mode: RuntimeMode,
   taskId: string,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  options: { expectedStatus?: "queued" } = {}
 ) {
   const row = await readTaskRow(db, mateId, userId, mode, taskId);
   if (["completed", "failed", "cancelled"].includes(row.status)) throw new RuntimeHttpError(409, "task_already_concluded");
+  if (options.expectedStatus && row.status !== options.expectedStatus) throw new RuntimeHttpError(409, "task_not_queued");
   const outcome = text(input.outcome);
   const summary = text(input.summary).trim().slice(0, 8000);
   if (!summary || !["completed", "failed", "cancelled"].includes(outcome)) throw new RuntimeHttpError(400, "task_conclusion_invalid");
@@ -435,30 +467,64 @@ export async function concludeTask(
     pendingApprovals: Array.isArray(input.pendingApprovals) ? input.pendingApprovals.slice(0, 50) : []
   };
   const now = new Date().toISOString();
-  const sequence = await nextEventSequence(db, mateId, userId, mode, taskId);
   const errorCode = outcome === "failed" ? text(input.errorCode).slice(0, 160) || "task_failed" : null;
-  await db.batch([
+  // A unique event receipt gates every write in this transition. Its insertion
+  // compares the observed state inside the transaction, not in an earlier read.
+  const eventPayload = JSON.stringify({ ...conclusion, transitionId: randomId() });
+  const receipt = `EXISTS (SELECT 1 FROM mate_task_events WHERE mate_id = ? AND user_id = ?
+    AND runtime_mode = ? AND task_id = ? AND type = 'mate.task.concluded' AND payload_json = ?)`;
+  const receiptArgs = [mateId, userId, mode, taskId, eventPayload];
+  const results = await db.batch([
+    db.prepare(`
+      INSERT INTO mate_task_events (mate_id, user_id, runtime_mode, task_id, run_id, sequence, type, payload_json, created_at)
+      SELECT mate_id, user_id, runtime_mode, id, active_run_id,
+        (SELECT COALESCE(MAX(sequence), 0) + 1 FROM mate_task_events WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND task_id = ?),
+        'mate.task.concluded', ?, ?
+      FROM mate_tasks WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ?
+        AND status = ? AND active_run_id IS ? AND attempt_count = ? AND updated_at = ?
+    `).bind(mateId, userId, mode, taskId, eventPayload, now, mateId, userId, mode, taskId,
+      row.status, row.active_run_id || null, Number(row.attempt_count || 0), row.updated_at),
     db.prepare(`
       UPDATE mate_tasks SET status = ?, conclusion_json = ?, updated_at = ?, completed_at = ?
-      WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ?
-    `).bind(outcome, JSON.stringify(conclusion), now, now, mateId, userId, mode, taskId),
+      WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ? AND ${receipt}
+    `).bind(outcome, JSON.stringify(conclusion), now, now, mateId, userId, mode, taskId, ...receiptArgs),
     ...(row.active_run_id ? [
       db.prepare(`
         UPDATE mate_task_runs SET status = ?, completed_at = ?, error_code = ?
-        WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND task_id = ? AND id = ?
-      `).bind(outcome, now, errorCode, mateId, userId, mode, taskId, row.active_run_id)
+        WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND task_id = ? AND id = ? AND ${receipt}
+      `).bind(outcome, now, errorCode, mateId, userId, mode, taskId, row.active_run_id, ...receiptArgs)
     ] : []),
     db.prepare(`
       UPDATE mate_sessions SET status = 'closed', closed_at = ?
-      WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ?
-    `).bind(now, mateId, userId, mode, row.session_id),
-    db.prepare(`
-      INSERT INTO mate_task_events (mate_id, user_id, runtime_mode, task_id, run_id, sequence, type, payload_json, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'mate.task.concluded', ?, ?)
-    `).bind(mateId, userId, mode, taskId, row.active_run_id || null, sequence, JSON.stringify(conclusion), now)
+      WHERE mate_id = ? AND user_id = ? AND runtime_mode = ? AND id = ? AND ${receipt}
+    `).bind(now, mateId, userId, mode, row.session_id, ...receiptArgs),
+    ...(row.thread_id ? [db.prepare(`UPDATE mate_work_threads
+      SET active_task_id = CASE WHEN active_task_id = ? THEN NULL ELSE active_task_id END, updated_at = ?
+      WHERE id = ? AND mate_id = ? AND user_id = ? AND runtime_mode = ? AND ${receipt}`)
+      .bind(taskId, now, row.thread_id, mateId, userId, mode, ...receiptArgs)] : [])
   ]);
-  if (row.thread_id) await db.prepare(`UPDATE mate_work_threads SET active_task_id=CASE WHEN active_task_id=? THEN NULL ELSE active_task_id END,updated_at=? WHERE id=?`).bind(taskId,now,row.thread_id).run();
+  if (results[0]?.meta.changes !== 1) throw new RuntimeHttpError(409, "task_state_changed");
   return readTask(db, mateId, { callerKind: "user", orgId: "", scopes: [], userId }, mode, taskId);
+}
+
+// Cancellation is deliberately limited to unstarted work. It is not an abort
+// signal and makes no claim to undo a model/tool call that already began.
+export async function cancelQueuedTask(
+  db: D1Database, mateId: string, principal: RuntimePrincipal, mode: RuntimeMode, taskId: string
+) {
+  const task = await readTask(db, mateId, principal, mode, taskId);
+  if (task.status === "cancelled") return task;
+  if (task.status !== "queued") throw new RuntimeHttpError(409, "task_not_queued");
+  try {
+    return await concludeTask(db, mateId, principal.userId, mode, taskId,
+      { outcome: "cancelled", summary: "Cancelled before execution." }, { expectedStatus: "queued" });
+  } catch (error) {
+    if (error instanceof RuntimeHttpError && ["task_state_changed", "task_already_concluded"].includes(error.code)) {
+      const current = await readTask(db, mateId, principal, mode, taskId);
+      if (current.status === "cancelled") return current;
+    }
+    throw error;
+  }
 }
 
 export async function readPreferences(db: D1Database, mateId: string, principal: RuntimePrincipal) {

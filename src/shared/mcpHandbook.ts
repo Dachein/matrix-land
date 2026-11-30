@@ -1,4 +1,4 @@
-export const WORKSPACE_MCP_VERSION = "4.4.0";
+export const WORKSPACE_MCP_VERSION = "4.5.0";
 export const WORKSPACE_MCP_RELEASED_AT = "2026-11-30";
 export const WORKSPACE_MCP_PROTOCOL_VERSION = "2025-06-18";
 export const WORKSPACE_MCP_SUPPORTED_PROTOCOL_VERSIONS = [WORKSPACE_MCP_PROTOCOL_VERSION, "2025-03-26"] as const;
@@ -634,6 +634,7 @@ export const WORKSPACE_MCP_LATEST_FEATURES: McpHandbookFeature[] = [
 ];
 
 export const WORKSPACE_MCP_RELEASES: McpHandbookRelease[] = [
+  {version:"4.5.0",releasedAt:"2026-11-30",changes:["mate_call start accepts an idempotency key for safe admission retries; cancel stops queued work only. Atomic task transitions prevent late starts and conclusions from overwriting a winning state. Runtime must be enabled separately."],changesZh:["mate_call start 支持幂等键，重试返回原任务；cancel 仅取消尚未开始的任务。原子状态切换防止迟到的启动或结束请求覆盖结果。Runtime 仍需单独启用。"]},
   {version:"4.4.0",releasedAt:"2026-11-30",changes:["Add improvement delivery reports and human review history. Agent-reported checks are not automatic acceptance; no execution or publishing is triggered."],changesZh:["新增改进交付报告与人工验收历史。Agent 报告结果不等于自动验收，不触发执行或发布。"]},
   {version:"4.3.0",releasedAt:"2026-11-30",changes:["Add opt-in ontology_read for source-authorized business model versions, history and record-shape validation. Contracts cannot execute actions."],changesZh:["新增按需授权的 ontology_read，读取来源权限约束的业务模型版本、历史和记录结构校验；契约不执行动作。"]},
   {version:"4.2.0",releasedAt:"2026-11-30",changes:["Add opt-in data_map_read with schema/list/get actions and permission-preserving source pagination."],changesZh:["新增按需授权的 data_map_read 工具，支持类型契约、分页目录和对象关系查询，沿用来源权限。"]},

@@ -100,6 +100,7 @@ export const appsToolDefinitions: McpToolDefinition[] = [
         properties: {
           mateId: { type: "string", maxLength: 128 },
           instruction: { type: "string", minLength: 1, maxLength: 12000 },
+          idempotencyKey: { type: "string", minLength: 8, maxLength: 128, pattern: "^[A-Za-z0-9._:-]{8,128}$", description: "Use the same key and task content for retries after a timeout. Replays return the original task; different content conflicts. A new instruction needs a new key." },
           title: { type: "string", maxLength: 160, description: "Subject for a new Thread. Existing Thread titles remain stable." },
           threadId: { type: "string", maxLength: 180, description: "Stable work Thread ID returned by start or list." },
           mateCallId: { type: "string", maxLength: 180, description: "Human-readable Mate Call ID, e.g. AI-ADOPTION-ABCD, also used in email subjects. Alias of threadId, scoped to this Mate and current user." },
@@ -119,6 +120,13 @@ export const appsToolDefinitions: McpToolDefinition[] = [
       name: "mate_call_list",
       description: "List work Threads for one Mate, newest first. kind=task groups email and Mate Call; kind=schedule groups timed executions. threadId/mateCallId reads one Thread. Legacy conversationId returns Tasks for that chat; cursor pages through Threads.",
       inputSchema: { type: "object", required: ["mateId"], additionalProperties: false, properties: { mateId: { type: "string", maxLength: 128 }, conversationId: { type: "string", maxLength: 128 }, threadId: {type:"string",maxLength:180}, mateCallId: {type:"string",maxLength:180}, kind:{type:"string",enum:["task","schedule"]}, cursor:{type:"string",maxLength:400} } }
+    },
+{
+      name: "mate_call_cancel",
+      description: "Cancel a current-user Task only while queued. Repeated cancellation returns the cancelled Task. Running, waiting or completed work is not interrupted or undone.",
+      inputSchema: { type: "object", required: ["mateId", "taskId"], additionalProperties: false, properties: {
+        mateId: { type: "string", maxLength: 128 }, taskId: { type: "string", maxLength: 128 }
+      } }
     },
 {
       name:"mate_call_receipt",

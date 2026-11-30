@@ -5,6 +5,8 @@ import { build } from 'esbuild';
 import { TestD1 } from '../../../tests/integrations/fixtures.mjs';
 import { createImprovementsApi } from './service.ts';
 import { createImprovementDeliveriesApi } from './deliveries.ts';
+import { createImprovementVerificationApi } from './verification.ts';
+import { executeVerificationRequest } from '../../../workers/mcp/src/verification/requests.ts';
 import { createImprovementReleaseObservationsApi } from './releaseObservations.ts';
 import { readAppReleaseEvidence } from './releaseSource.ts';
 import { readPortalReleaseEvidence } from './portalReleaseSource.ts';
@@ -53,6 +55,7 @@ async function fixture(t) {
   const api=createImprovementReleaseObservationsApi({resolveCurrentUser,readRelease:readAppReleaseEvidence});
   const dataMapApi=createDataMapApi({resolveCurrentUser,
     apps:(context,path)=>readMapApps(context,path,fetch,{resolveCurrentUser,signAppsToken}),
+    allowImprovementEvidence:true,
     readRelease:readAppReleaseEvidence,
     readPortalRelease:readPortalReleaseEvidence,
     run:async()=>{throw new Error('unexpected runtime read');}
@@ -94,7 +97,8 @@ test('the map traces accepted feedback and the task in both directions to the ex
   const record=await detail(observation);
   const task=record.neighbors.find(item=>item.kind==='task').ref;
   const observationEdge={from:observation,to:release,kind:'observes_release'};
-  assert.deepEqual(record.edges,[{from:feedback,to:observation,kind:'has_observation'},{from:task,to:observation,kind:'has_observation'},observationEdge]);
+  assert.deepEqual(record.edges,[{from:feedback,to:observation,kind:'has_observation'},{from:task,to:observation,kind:'has_observation'},observationEdge,
+    {from:observation,to:objectRef({kind:'improvement_acceptance',id:acceptance.eventId}),kind:'uses_acceptance'}]);
   assert.deepEqual(Object.keys(record.object).sort(),['kind','observedAt','ref','source','status','title']);
   assert.equal(record.object.status,'improved');
   assert.equal(record.object.title,'1.2.0');
@@ -112,6 +116,72 @@ test('the map traces accepted feedback and the task in both directions to the ex
   assert.equal((await detail(feedback)).neighbors.some(node=>node.kind==='release_observation'),false);
   assert.equal((await detail(release,'bob')).neighbors.some(node=>node.kind==='release_observation'),false);
   await assert.rejects(detail(observation),{status:404});
+});
+
+test('release evidence traces the original accepted delivery and verified candidate after the task changes',async t=>{
+  const f=await fixture(t), api=createImprovementVerificationApi({resolveCurrentUser:f.resolveCurrentUser,enabled:()=>true});
+  const oldAcceptance=await f.reviews('accepted',1);
+  await f.reviews('reopened',2);
+  const suiteInput={cases:[{id:'inbox',criterion:'Inbox renders',request:{method:'GET',path:'/inbox'},expected:{status:200,json:{secret:'test-only-check-value'}}}]};
+  const {suite}=await api.publishSuite(f.ctx({baseRevision:0,suite:suiteInput,confirmed:true}),f.signal.id);
+  const {candidate}=await api.submitCandidate(f.ctx({candidate:{summary:'Private candidate',entrypoint:'index.js',modules:[{name:'index.js',source:'export default { fetch() { return Response.json({secret:"test-only-check-value"}); } };'}]}}),f.signal.id);
+  const {request}=await api.reserve(f.ctx({suiteId:suite.id,candidateId:candidate.id,confirmed:true}),f.signal.id);
+  const verify=objectRef({kind:'improvement_verification',id:request.id});
+  const detail=(ref,options={})=>f.dataMapApi.detail(f.ctx(undefined,options),ref);
+  await assert.rejects(detail(verify),{status:404});
+  const loader={load:()=>({getEntrypoint:()=>({fetch:async()=>Response.json({secret:'test-only-check-value'})})})};
+  assert.equal((await executeVerificationRequest(f.core,loader,'alice',request.id)).state,'passed');
+  const submitted=await f.deliveries.submit(f.ctx({baseRevision:3,report:{...report,verification:{requestId:request.id,candidateSha256:candidate.sha256}}}),f.signal.id);
+  const review=(decision,baseRevision)=>f.deliveries.review(f.ctx({decision,baseRevision,deliveryId:submitted.eventId,reason:'Private decision text',confirmed:true}),f.signal.id);
+  const accepted=await review('accepted',4);
+  const {id}=await f.api.submit(f.ctx(f.payload(accepted.eventId)),f.signal.id);
+  const observation=objectRef({kind:'release_observation',id});
+  const acceptance=objectRef({kind:'improvement_acceptance',id:accepted.eventId});
+  const delivery=objectRef({kind:'improvement_delivery',id:submitted.eventId});
+  const task=(await detail(observation)).neighbors.find(item=>item.kind==='task').ref;
+  assert.deepEqual((await detail(task)).edges.find(edge=>edge.kind==='has_acceptance'),{from:task,to:acceptance,kind:'has_acceptance'});
+  await review('reopened',5);
+  await api.publishSuite(f.ctx({baseRevision:1,suite:suiteInput,confirmed:true}),f.signal.id);
+  const newDelivery=await f.deliveries.submit(f.ctx({baseRevision:6,report}),f.signal.id);
+
+  const graph=[await detail(observation),await detail(acceptance),await detail(delivery),await detail(verify)];
+  assert.deepEqual(graph[0].edges.find(edge=>edge.kind==='uses_acceptance'),{from:observation,to:acceptance,kind:'uses_acceptance'});
+  assert.deepEqual(graph[1].edges.find(edge=>edge.kind==='accepts_delivery'),{from:acceptance,to:delivery,kind:'accepts_delivery'});
+  assert.deepEqual(graph[1].edges.find(edge=>edge.kind==='checks_candidate'),{from:acceptance,to:verify,kind:'checks_candidate'});
+  assert.deepEqual(graph[2].edges.find(edge=>edge.kind==='checks_candidate'),{from:delivery,to:verify,kind:'checks_candidate'});
+  assert.deepEqual(graph[3].improvementEvidence,{signalId:f.signal.id,suiteId:suite.id,suiteRevision:1,candidateSha256:candidate.sha256});
+  assert.equal(graph[3].object.status,'passed');
+  assert.doesNotMatch(JSON.stringify(graph),/test-only-check-value|Private decision text|Private candidate|Dispatcher regression passes|Empty inbox opened/);
+  const head=await detail(task);
+  assert.equal(head.edges.find(edge=>edge.kind==='has_delivery').to,objectRef({kind:'improvement_delivery',id:newDelivery.eventId}));
+  assert.equal(head.edges.some(edge=>edge.kind==='has_acceptance'),false);
+  assert.equal((await detail(objectRef({kind:'improvement_acceptance',id:oldAcceptance.eventId}))).edges.some(edge=>edge.kind==='checks_candidate'),false);
+  assert.equal(graph.some(item=>item.incomplete),false);
+
+  const scope='workspace:data-map:read', both=[scope,'workspace:improvements:read'];
+  const get=(ref,scopes,principal={})=>callPublicMcpTool('data_map_read',{action:'get',ref},f.env,{sub:'alice',scopes,...principal});
+  f.env.WORKSPACE_ORG_ID='org';
+  const agentResult=await get(verify,both,{orgId:'org'});
+  assert.deepEqual(agentResult.object,graph[3].object);
+  assert.deepEqual(agentResult.improvementEvidence,graph[3].improvementEvidence);
+  assert.deepEqual(agentResult.edges,graph[3].edges);
+  assert.equal((await get(task,[scope])).neighbors.some(item=>item.kind.startsWith('improvement_')),false);
+  await assert.rejects(get(verify,[scope]),{status:403});
+  await assert.rejects(get(verify,both,{orgId:'another-org'}),{status:403});
+  for(const ref of [delivery,acceptance,verify])await assert.rejects(detail(ref,{user:'bob'}),{status:404});
+
+  // A synthetically corrupted historical row pointing into another private task cannot build an edge.
+  const {signal:other}=await f.improvements.create(f.ctx({title:'Separate issue',description:'Different task'}));
+  await f.improvements.propose(f.ctx({objective:'Fix other issue',acceptanceCriteria:'Other issue resolved'}),other.id);
+  const otherTask=f.core.database.prepare('SELECT id FROM improvement_tasks WHERE signal_id=?').get(other.id).id;
+  const invalid=crypto.randomUUID();
+  f.core.database.prepare(`INSERT INTO improvement_delivery_events VALUES(?,?,?,'alice',1,'submitted',?,?,'{}',?,'portal','{}',?)`)
+    .run(invalid,other.id,otherTask,invalid,JSON.stringify({report:{verification:{requestId:request.id,candidateSha256:candidate.sha256}}}),crypto.randomUUID(),timestamp);
+  const corrupted=await detail(objectRef({kind:'improvement_delivery',id:invalid}));
+  assert.deepEqual(corrupted.edges.map(edge=>edge.kind),['has_delivery']);
+  assert.equal(corrupted.incomplete,true);
+  f.core.database.exec("UPDATE users SET status='inactive' WHERE id='alice'");
+  for(const ref of [delivery,acceptance,verify])await assert.rejects(detail(ref),{status:404});
 });
 
 test('the map limits release relationships, deduplicates live permission checks and fails closed on a digest change',async t=>{
@@ -361,7 +431,7 @@ test('workspace feedback can observe the verified Portal build and trace it priv
   const feedback=objectRef({kind:'feedback',id:signal.id});
   const detail=await f.dataMapApi.detail(f.ctx(),reference);
   assert.equal(detail.object.title,'Portal 0.1.0');
-  assert.equal(detail.edges.length,2);
+  assert.equal(detail.edges.length,3);
   assert.equal(detail.edges.some(edge => edge.from===feedback && edge.to===reference),true);
   assert.equal((await f.dataMapApi.detail(f.ctx(),feedback)).neighbors.some(item => item.ref===reference),true);
   assert.doesNotMatch(JSON.stringify(detail),/Empty inbox opened|artifactSha256/);
@@ -462,6 +532,8 @@ test('Agents trace workspace observations and verify historical feedback windows
   const node=await map(earlier.observation.mapRef);
   assert.equal(node.object.title,'Portal 0.1.0');
   assert.equal(node.edges.some(edge=>edge.from===feedback && edge.to===earlier.observation.mapRef),true);
+  const acceptanceRef=objectRef({kind:'improvement_acceptance',id:acceptance.eventId});
+  assert.equal(node.edges.find(edge=>edge.kind==='uses_acceptance').to,acceptanceRef);
   assert.doesNotMatch(JSON.stringify(node),/artifactSha256|Empty inbox opened/);
 
   const runtime=await handleWorkspaceMcpWorkerRequest(new Request('https://mcp.test/internal/runtime/workspace-pass/tools/improvement_read',{
@@ -471,6 +543,13 @@ test('Agents trace workspace observations and verify historical feedback windows
   }),f.env,{waitUntil(){}});
   assert.equal(runtime.status,200,await runtime.clone().text());
   assert.deepEqual(await runtime.json(),earlier);
+  const runtimeEvidence=await handleWorkspaceMcpWorkerRequest(new Request('https://mcp.test/internal/runtime/workspace-pass/tools/data_map_read',{
+    method:'POST',headers:{authorization:'Bearer '+f.env.MATE_RUNTIME_SERVICE_TOKEN,'content-type':'application/json',
+      'x-workspace-runtime-user-id':'alice','x-workspace-runtime-org-id':'org','x-workspace-runtime-mate-id':'coordinator'},
+    body:JSON.stringify({action:'get',ref:acceptanceRef})
+  }),f.env,{waitUntil(){}});
+  assert.equal(runtimeEvidence.status,200,await runtimeEvidence.clone().text());
+  assert.equal((await runtimeEvidence.json()).improvementEvidence.deliveryId,delivery.eventId);
   assert.equal(f.core.database.prepare('SELECT count(*) AS n FROM improvement_release_observations').get().n,2);
 
   currentToken=await signMcpAccessToken(f.env,{typ:'mcp_access',iss:'https://auth.test',aud:'workspace-mcp',resource:'https://mcp.test',
@@ -487,9 +566,14 @@ test('Agents trace workspace observations and verify historical feedback windows
   const overHttp=await (await rpc('tools/call',rpcArgs)).json();
   assert.equal(overHttp.result.isError,false,JSON.stringify(overHttp));
   assert.deepEqual(JSON.parse(overHttp.result.content[0].text),earlier);
+  const mapArgs={name:'data_map_read',arguments:{action:'get',ref:acceptanceRef}};
+  const authorizedMap=await (await rpc('tools/call',mapArgs)).json();
+  const acceptedNode=JSON.parse(authorizedMap.result.content[0].text);
+  assert.equal(acceptedNode.edges.find(edge=>edge.kind==='accepts_delivery').to,objectRef({kind:'improvement_delivery',id:delivery.eventId}));
   connectionActive=false;
   const readsBeforeRevocation=reads.length;
   assert.equal((await rpc('tools/call',rpcArgs)).status,401);
+  assert.equal((await rpc('tools/call',mapArgs)).status,401);
   assert.equal(reads.length,readsBeforeRevocation);
 
   publicMarker=()=>new Response('<html>untracked build</html>',{headers:{'content-type':'text/html'}});

@@ -6,6 +6,7 @@ import {useVerificationI18n} from '../../../../src/portal/i18n/useVerificationI1
 import {verificationsClient as api,VerificationError,type VerificationQuery} from '../../../../src/portal/improvements/verifications';
 import {emptyVerificationCase,draftToSuite,suiteToDraft,verificationRequestState,canUseVerification,type VerificationCaseDraft} from '../../../../src/portal/improvements/verificationForms';
 import {verificationCandidateSchema,type VerificationCandidate,type VerificationCandidateArtifact,type VerificationPanel,type VerificationReceipt,type VerificationSuiteArtifact} from '../../../../src/shared/improvementVerification';
+import {ImprovementEvidenceLink,useImprovementEvidenceFocus} from './ImprovementEvidenceLink';
 
 const newCandidate=():VerificationCandidate=>({summary:'',entrypoint:'index.js',modules:[{name:'index.js',source:''}]});
 function SuiteCases({artifact}:{artifact:VerificationSuiteArtifact}){
@@ -16,10 +17,12 @@ function SuiteCases({artifact}:{artifact:VerificationSuiteArtifact}){
   <p>{t('expectedStatus')}: {item.expected.status}</p><pre>{JSON.stringify(item.expected.json,null,2)}</pre>
  </li>)}</ol></div>;
 }
-export function VerificationResultView({receipt,current}:{receipt:VerificationReceipt;current:boolean}){
+export function VerificationResultView({receipt,current,focusOnMount=false}:{receipt:VerificationReceipt;current:boolean;focusOnMount?:boolean}){
  const {t}=useVerificationI18n();
- return <article className="improvement-verification-result">
+ const evidenceRef=useImprovementEvidenceFocus(focusOnMount);
+ return <article className="improvement-verification-result" ref={evidenceRef} data-evidence-target={focusOnMount||undefined} tabIndex={focusOnMount?-1:undefined}>
   <h4>{t('result')} · {t(receipt.state)}</h4><p>{t('request')}: <code>{receipt.requestId}</code></p>
+  {receipt.result&&<ImprovementEvidenceLink kind="improvement_verification" id={receipt.requestId}/>}
   <p>{t('version')} {receipt.suite.revision}</p><p>{t('digest')}: <code>{receipt.candidate.sha256}</code></p>
   {!current&&<FeedbackNotice tone="info">{t('oldSuite')}</FeedbackNotice>}
   {!receipt.result&&<p>{t('notFinished')}</p>}
@@ -30,10 +33,10 @@ export function VerificationResultView({receipt,current}:{receipt:VerificationRe
  </article>;
 }
 
-export function ImprovementVerifications({signalId,initialCandidateId='',readOnly,onChanged,onUseResult}:{signalId:string;initialCandidateId?:string;readOnly:boolean;onChanged():void;onUseResult(receipt:VerificationReceipt):void}){
+export function ImprovementVerifications({signalId,initialCandidateId='',initialRequestId='',readOnly,onChanged,onUseResult}:{signalId:string;initialCandidateId?:string;initialRequestId?:string;readOnly:boolean;onChanged():void;onUseResult(receipt:VerificationReceipt):void}){
  const {t,locale}=useVerificationI18n();
  const [view,setView]=useState<VerificationPanel>(),[query,setQuery]=useState<VerificationQuery>({}),[revision,setRevision]=useState(0);
- const [candidateId,setCandidateId]=useState(initialCandidateId),[requestId,setRequestId]=useState(''),[historyId,setHistoryId]=useState('');
+ const [candidateId,setCandidateId]=useState(initialCandidateId),[requestId,setRequestId]=useState(initialRequestId),[historyId,setHistoryId]=useState('');
  const [candidate,setCandidate]=useState<VerificationCandidateArtifact>(),[receipt,setReceipt]=useState<VerificationReceipt>(),[historical,setHistorical]=useState<VerificationSuiteArtifact>();
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[loadError,setLoadError]=useState<unknown>(),[actionError,setActionError]=useState<unknown>();
  const [editingSuite,setEditingSuite]=useState(false),[suiteDraft,setSuiteDraft]=useState<VerificationCaseDraft[]>(()=>[emptyVerificationCase()]),[suiteBase,setSuiteBase]=useState(0),[suiteConfirmed,setSuiteConfirmed]=useState(false);
@@ -129,7 +132,7 @@ export function ImprovementVerifications({signalId,initialCandidateId='',readOnl
    </div>
    <h4>{t('requests')}</h4>{!view.requests.length&&<p>{t('noRequests')}</p>}
    <ol className="improvement-history">{view.requests.map(item=><li key={item.id}><strong>{t(verificationRequestState(item))}</strong><time>{new Date(item.createdAt).toLocaleString(locale)}</time><code>{item.id}</code><Button size="compact" disabled={busy||loading} onClick={()=>setRequestId(item.id)}>{t('viewResult')}</Button></li>)}</ol>
-   {receipt&&<><VerificationResultView receipt={receipt} current={receipt.suite.id===view.currentSuite?.id}/>
+   {receipt&&<><VerificationResultView receipt={receipt} current={receipt.suite.id===view.currentSuite?.id} focusOnMount={initialRequestId===receipt.requestId}/>
     {!receipt.result&&['pending','running'].includes(receipt.state)&&<Button disabled={locked||!view.enabled} onClick={()=>void mutate(async()=>{await api.execute(signalId,receipt.requestId);})}>{t('retry')}</Button>}
     {canUseVerification(receipt,view.currentSuite?.id)&&<Button disabled={locked} onClick={()=>onUseResult(receipt)}>{t('useResult')}</Button>}
    </>}

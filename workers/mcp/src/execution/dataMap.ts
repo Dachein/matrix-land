@@ -19,6 +19,7 @@ export async function callDataMapTool(name:string,args:Record<string,unknown>,en
   const context={env:{...env,PORTAL_ISSUER:env.PORTAL_URL??env.AUTH_ISSUER},request:new Request('https://data-map.internal/api/data-map?'+query)} as PagesContext;
   const canReadImprovements=principal.scopes.includes('workspace:improvements:read');
   const api=createDataMapApi({allowOntology:principal.scopes.includes('workspace:ontology:read'),
+   allowImprovementEvidence:canReadImprovements&&!principal.folderEditScope&&(!env.WORKSPACE_ORG_ID||!principal.orgId||env.WORKSPACE_ORG_ID===principal.orgId),
    knowledge:principal.scopes.includes('workspace:knowledge:read')&&!principal.folderEditScope?(_ctx,path)=>callKnowledgeMapWorker(env,principal,path):undefined,
    readRelease:canReadImprovements?readAppReleaseEvidence:undefined,
    readPortalRelease:canReadImprovements?createMcpPortalReleaseReader(env,principal):undefined,

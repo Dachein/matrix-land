@@ -147,6 +147,77 @@ test("mobile navigation remains scrollable and closes cleanly on Escape and resi
   await expect(rail).toHaveAttribute("inert", "");
 });
 
+for (const [locale, width] of [["en", 320], ["zh-CN", 900]] as const) {
+  test(`backup tabs and node form fit in ${locale} at ${width}px`, async ({ page }) => {
+    const english = locale === "en";
+    await page.setViewportSize({ width, height: 300 });
+    await page.addInitScript(value => localStorage.setItem("workspace-ai:locale", value), locale);
+    await mockPortalApis(page);
+    const detail = "https://diagnostics.example.invalid/" + "x".repeat(160);
+    await page.route("**/api/admin/installation", route => route.fulfill({ json: {
+      release: "0".repeat(64), modules: ["operations"], entraConfigured: false,
+      receipts: [{ kind: "model-call", status: "failed", startedAt: 1795996800000, detail }]
+    } }));
+    await page.route("**/auth/setup/ownership", route => route.fulfill({ json: { isOwner: true } }));
+    for (const key of ["apps", "jobs", "nodes"]) {
+      await page.route(`**/api/backups/admin/${key}`, route => route.fulfill({ json: { [key]: [] } }));
+    }
+    await page.goto("/admin/operations");
+
+    const receipt = page.getByText(detail, { exact: true });
+    await expect(receipt).toBeVisible();
+    await expectNoHorizontalOverflow(receipt.locator(".."));
+    await page.getByRole("button", { name: english ? "Prepare transfer" : "准备移交", exact: true }).click();
+    const transfer = page.locator(".workspace-ownership-transfer");
+    const recipient = transfer.getByRole("textbox");
+    await recipient.scrollIntoViewIfNeeded();
+    await recipient.focus();
+    await expectInsideViewport(recipient);
+    await expectNoHorizontalOverflow(transfer);
+    await transfer.getByRole("button", { name: english ? "Cancel" : "取消", exact: true }).click();
+
+    const tabs = page.getByRole("tablist");
+    const tasks = tabs.getByRole("tab", { name: english ? "Tasks" : "任务管理", exact: true });
+    await tasks.click();
+    await expect(tasks).toHaveAttribute("aria-selected", "true");
+    await expectNoHorizontalOverflow(tabs);
+    const add = page.getByRole("button", { name: english ? "Add backup node" : "新增备份节点", exact: true });
+    await add.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expectInsideViewport(dialog);
+    await expectNoHorizontalOverflow(dialog);
+    const create = dialog.getByRole("button", { name: english ? "Create node" : "创建节点", exact: true });
+    await create.scrollIntoViewIfNeeded();
+    await expectInsideViewport(create);
+    await expect(create).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(add).toBeFocused();
+  });
+}
+
+test("keyboard opens knowledge actions next to the trigger in a short mobile viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 300 });
+  await page.addInitScript(() => localStorage.setItem("workspace-ai:locale", "en"));
+  await mockPortalApis(page);
+  await page.goto("/knowledge");
+
+  const trigger = page.locator('[data-knowledge-item-id="shared-collaborator-folder"]').getByRole("button", { name: "File action menu" });
+  await placeTriggerNearBottom(trigger);
+  await trigger.press("Enter");
+  const menu = page.getByRole("menu", { name: "File action menu" });
+  await expectInsideViewport(menu);
+  await expect.poll(async () => {
+    const [menuRect, triggerRect] = await Promise.all([menu.boundingBox(), trigger.boundingBox()]);
+    return !!(menuRect && triggerRect
+      && Math.abs(menuRect.x + menuRect.width - triggerRect.x - triggerRect.width) <= 12);
+  }).toBe(true);
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 for (const [locale, width] of [["en", 320], ["zh-CN", 1261]] as const) {
   const longId = "a".repeat(180);
   const longTitle = "W".repeat(100);

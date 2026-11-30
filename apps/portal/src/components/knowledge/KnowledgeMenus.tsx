@@ -1,3 +1,4 @@
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { Controller } from "./knowledgePresentation";
 import { useI18n } from "../../../../../src/portal/i18n";
 import {
@@ -15,6 +16,7 @@ import {
   Map
 } from "lucide-react";
 import { CopyForAgentButton } from "../../../../../src/portal/components/WorkspaceAgentHandoff";
+import { useViewportPopover } from "../../../../../src/portal/components/useViewportPopover";
 import {
   knowledgeAgentHandoffText,
   canRenameKnowledgeItem,
@@ -31,20 +33,35 @@ import { objectRef } from '../../../../../src/shared/dataMap';
 import { mapCoordinate } from '../../../../../src/shared/privateMapCursor';
 import { portalRoutePath } from '../../routing/portalRoutes';
 
+const menuWidth = 188;
+
 export function PortalKnowledgeContextMenu({ controller }: { controller: Controller }) {
   const { locale, t } = useI18n();
-  const item = controller.contextMenu?.item;
-  if (!item || !controller.contextMenu) return null;
+  const menu = controller.contextMenu;
+  const menuRef = useRef<HTMLDivElement>(null);
+  const anchor = menu?.anchor ?? null;
+  const anchorRef = useMemo(() => ({ current: anchor }), [anchor]);
+  const anchoredPosition = useViewportPopover(Boolean(anchor), anchorRef, menuRef, { align: "end", width: menuWidth });
+  const ready = anchoredPosition.visibility !== "hidden";
+  useLayoutEffect(() => {
+    if (menu?.keyboard && ready) {
+      menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+    }
+  }, [menu, ready]);
+
+  if (!menu) return null;
+  const { item, point, propertiesOnly } = menu;
   const isMyFolder = controller.section === "my";
-  const propertiesOnly = controller.contextMenu.propertiesOnly === true;
+  const position = point ? pointerMenuPosition(point) : anchoredPosition;
 
   return (
     <div
       aria-label={t("knowledge.contextMenuAria")}
       className="portal-knowledge-context-menu"
       onClick={(event) => event.stopPropagation()}
+      ref={menuRef}
       role="menu"
-      style={{ left: controller.contextMenu.x, top: controller.contextMenu.y, maxHeight: `calc(100dvh - ${controller.contextMenu.y + 8}px)`, overflowY: 'auto' }}
+      style={position}
     >
       {!propertiesOnly && (
         isMyFolder ? (
@@ -83,4 +100,13 @@ export function PortalKnowledgeContextMenu({ controller }: { controller: Control
       {!propertiesOnly && !isMyFolder && canDeleteKnowledgeItem(item) && <ContextAction icon={<Trash2 size={15} />} label={t("knowledge.delete")} onClick={() => controller.openDeleteDialog(item)} tone="danger" />}
     </div>
   );
+}
+
+function pointerMenuPosition({ x, y }: { x: number; y: number }) {
+  const inset = 8;
+  const preferredHeight = 220;
+  const width = Math.min(menuWidth, document.documentElement.clientWidth - 2 * inset);
+  const left = Math.max(inset, Math.min(x, document.documentElement.clientWidth - width - inset));
+  const top = Math.max(inset, Math.min(y, window.innerHeight - preferredHeight - inset));
+  return { left, top, width, maxHeight: window.innerHeight - top - inset };
 }

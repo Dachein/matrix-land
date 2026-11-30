@@ -42,7 +42,7 @@ export function PortalKnowledgeUnifiedList({ controller }: { controller: Control
           <span><RelativeTime value={item.modifiedAt} /></span>
           <span>{item.kind === "folder" ? "–" : formatBytes(item.sizeBytes, locale)}</span>
         </button>
-        <button aria-label={t("knowledge.contextMenuAria")} className="portal-knowledge-more" onClick={(event) => controller.showItemMenu(item, event)} type="button"><MoreHorizontal size={16} /></button>
+        <button aria-haspopup="menu" aria-label={t("knowledge.contextMenuAria")} className="portal-knowledge-more" onClick={(event) => controller.showItemMenu(item, event)} type="button"><MoreHorizontal size={16} /></button>
       </article>
     );
   }
@@ -65,7 +65,7 @@ export function PortalKnowledgeUnifiedList({ controller }: { controller: Control
               </span>
               <PortalKnowledgeAccessBadge item={item} />
             </button>
-            <button aria-label={t("knowledge.contextMenuAria")} className="portal-knowledge-more" onClick={(event) => controller.showItemMenu(item, event)} type="button"><MoreHorizontal size={16} /></button>
+            <button aria-haspopup="menu" aria-label={t("knowledge.contextMenuAria")} className="portal-knowledge-more" onClick={(event) => controller.showItemMenu(item, event)} type="button"><MoreHorizontal size={16} /></button>
           </article>
         </div>
       ))}
@@ -188,6 +188,7 @@ export function PortalKnowledgeList({
             {showAccess && <PortalKnowledgeAccessBadge item={item} />}
           </button>
           <button
+            aria-haspopup="menu"
             aria-label={t("knowledge.contextMenuAria")}
             className="portal-knowledge-more"
             onClick={(event) => controller.showItemMenu(item, event)}
@@ -251,7 +252,7 @@ export function PortalKnowledgeGrid({
               <PortalKnowledgeMaintainers catalog={catalog} controller={controller} item={item} />
             </>
           ) : (
-            <button aria-label={t("knowledge.contextMenuAria")} className="portal-knowledge-more" onClick={(event) => controller.showItemMenu(item, event)} type="button">
+            <button aria-haspopup="menu" aria-label={t("knowledge.contextMenuAria")} className="portal-knowledge-more" onClick={(event) => controller.showItemMenu(item, event)} type="button">
               <MoreHorizontal size={16} />
             </button>
           )}

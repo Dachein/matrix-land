@@ -1,4 +1,146 @@
-.workspace-installation{max-width:1180px;margin:0 auto;padding:var(--fw-space-8);color:var(--portal-ink)}
-.workspace-installation>header{display:flex;align-items:center;justify-content:space-between;gap:var(--fw-space-6);margin-bottom:28px}.workspace-installation header p{font-size:var(--fw-text-meta);letter-spacing:.16em;color:var(--portal-muted)}.workspace-installation h1{font-size:var(--fw-text-heading);margin:var(--fw-space-2) 0}.workspace-installation header span{color:var(--portal-muted)}
-.workspace-installation-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--fw-space-5)}.workspace-installation-grid>section,.workspace-ownership-transfer{padding:var(--fw-space-6);border:1px solid var(--portal-border);border-radius:var(--fw-radius-control);background:var(--portal-paper)}.workspace-installation h2{font-size:var(--fw-text-subheading);margin:0 0 var(--fw-space-4)}.workspace-installation p{line-height:1.7}.workspace-installation dl{display:grid;grid-template-columns:110px 1fr;gap:14px;font-size:var(--fw-text-body)}.workspace-installation dt{color:var(--portal-muted)}.workspace-installation dd{margin:0;overflow-wrap:anywhere}.workspace-installation a{color:var(--portal-primary)}.workspace-installation ul{list-style:none;padding:0;margin:0}.workspace-installation li{display:grid;gap:5px;padding:var(--fw-space-3) 0;border-bottom:1px solid var(--portal-border);font-size:var(--fw-text-label)}.workspace-installation li span{color:var(--portal-muted)}.workspace-ownership-transfer{margin-top:var(--fw-space-5)}.workspace-ownership-transfer form{display:flex;flex-wrap:wrap;gap:14px;align-items:center}.workspace-ownership-transfer form p{flex-basis:100%;margin:0}.workspace-ownership-transfer label{display:flex;align-items:center;gap:10px;font-size:var(--fw-text-body)}.workspace-ownership-transfer input:not([type=checkbox]){padding:10px;border:1px solid var(--portal-border);border-radius:var(--fw-radius-control)}
-@media(max-width:740px){.workspace-installation{padding:var(--fw-space-5)}.workspace-installation-grid{grid-template-columns:1fr}.workspace-installation>header{align-items:flex-start}}
+.workspace-installation {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: var(--fw-space-8);
+  color: var(--portal-ink);
+  overflow-wrap: anywhere;
+}
+
+.workspace-installation > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fw-space-4);
+  margin-bottom: var(--fw-space-6);
+}
+
+.workspace-installation > header > div {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.workspace-installation > header p {
+  font-size: var(--fw-text-meta);
+  letter-spacing: .16em;
+  color: var(--portal-muted);
+}
+
+.workspace-installation > header h1 {
+  font-size: var(--fw-text-heading);
+  margin: var(--fw-space-2) 0;
+}
+
+.workspace-installation > header span {
+  color: var(--portal-muted);
+}
+
+.workspace-installation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--fw-space-5);
+}
+
+.workspace-installation-grid > section,
+.workspace-ownership-transfer {
+  min-width: 0;
+  padding: var(--fw-space-6);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--fw-radius-control);
+  background: var(--portal-paper);
+}
+
+.workspace-installation-grid h2,
+.workspace-ownership-transfer h2 {
+  font-size: var(--fw-text-subheading);
+  margin: 0 0 var(--fw-space-4);
+}
+
+.workspace-installation-grid p,
+.workspace-ownership-transfer p {
+  line-height: 1.7;
+}
+
+.workspace-installation-grid dl {
+  display: grid;
+  grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
+  gap: var(--fw-space-3);
+  font-size: var(--fw-text-body);
+}
+
+.workspace-installation-grid dt,
+.workspace-installation-grid li span {
+  color: var(--portal-muted);
+}
+
+.workspace-installation-grid dd {
+  margin: 0;
+}
+
+.workspace-installation-grid a {
+  color: var(--portal-primary);
+}
+
+.workspace-installation-grid ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.workspace-installation-grid li {
+  display: grid;
+  gap: var(--fw-space-1);
+  padding: var(--fw-space-3) 0;
+  border-bottom: 1px solid var(--portal-border);
+  font-size: var(--fw-text-label);
+}
+
+.workspace-ownership-transfer {
+  margin-top: var(--fw-space-5);
+}
+
+.workspace-ownership-transfer form {
+  display: grid;
+  justify-items: start;
+  gap: var(--fw-space-4);
+}
+
+.workspace-ownership-transfer form p {
+  margin: 0;
+}
+
+.workspace-ownership-transfer .formField {
+  width: min(100%, 400px);
+}
+
+.workspace-ownership-confirmation {
+  display: flex;
+  align-items: baseline;
+  gap: var(--fw-space-2);
+  font-size: var(--fw-text-body);
+}
+
+.workspace-ownership-confirmation input {
+  flex: none;
+}
+
+.workspace-ownership-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fw-space-3);
+}
+
+@media (max-width: 760px) {
+  .workspace-installation {
+    padding: var(--fw-space-4);
+  }
+
+  .workspace-installation-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-installation-grid > section,
+  .workspace-ownership-transfer {
+    padding: var(--fw-space-4);
+  }
+}

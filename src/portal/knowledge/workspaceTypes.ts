@@ -3,9 +3,10 @@ import type { KnowledgeApiItem, KnowledgeItem, KnowledgeRole, KnowledgeServiceAc
 export type KnowledgeContextMenu = {
   item: KnowledgeItem;
   propertiesOnly?: boolean;
-  x: number;
-  y: number;
-};
+} & (
+  | { anchor: HTMLElement; keyboard: boolean; point?: never }
+  | { point: { x: number; y: number }; anchor?: never; keyboard?: never }
+);
 
 export type KnowledgePublicShareResponse = {
   active?: boolean;

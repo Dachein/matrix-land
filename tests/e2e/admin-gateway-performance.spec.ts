@@ -12,7 +12,7 @@ test("renders Gateway inventory before usage and reuses section data", async ({ 
     releaseUsage = resolve;
   });
 
-  await page.route("**/api/llm-gateway/admin/allocations?includeUsage=false", async (route) => {
+  await page.route("**/api/admin/plugins/litellm/v1/allocations", async (route) => {
     allocationCalls += 1;
     await route.fulfill({
       contentType: "application/json",
@@ -46,7 +46,7 @@ test("renders Gateway inventory before usage and reuses section data", async ({ 
       }
     });
   });
-  await page.route("**/api/llm-gateway/admin/usage?*", async (route) => {
+  await page.route("**/api/admin/plugins/litellm/v1/usage?*", async (route) => {
     usageCalls += 1;
     await usageGate;
     await route.fulfill({

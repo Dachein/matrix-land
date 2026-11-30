@@ -1,3 +1,5 @@
+import {syncLiteLlmTokenBudgetsForUser} from "../../../packages/admin-litellm/src/budgets.ts";
+export {syncLiteLlmTokenBudgetsForUser};
 import {
   monthlyBudgetUsdForPortalJourneyLevel,
   normalizePortalJourneyLevelKey
@@ -240,56 +242,6 @@ async function getLiteLlmUserInfo<TEnv extends LlmGatewayUserBudgetEnv>(
     }
     throw error;
   }
-}
-
-export async function syncLiteLlmTokenBudgetsForUser<TEnv extends LlmGatewayUserBudgetEnv>(
-  context: LlmGatewayUserBudgetContext<TEnv>,
-  liteUserId: string,
-  monthlyBudgetUsd: number,
-  deps: LlmGatewayUserBudgetDeps<TEnv>
-) {
-  const payload = await deps.adminJson<{ keys?: unknown[] }>(
-    context,
-    `/key/list?user_id=${encodeURIComponent(liteUserId)}&return_full_object=true&size=100`
-  );
-  const tokens = normalizeLiteLlmKeys(payload.keys ?? [])
-    .filter((token) => token.status !== "deleted" && token.status !== "revoked");
-
-  await Promise.all(tokens.map(async (token) => {
-    const monthlyBudgetPercent = normalizeMonthlyBudgetPercent(token.monthlyBudgetPercent);
-    const tokenMonthlyBudgetUsd = roundMoney(monthlyBudgetUsd * monthlyBudgetPercent / 100);
-    const metadata = readRecord(token.metadata);
-    const workspaceMetadata = readRecord(metadata.workspace);
-    const repairTpm = shouldRepairLlmGatewayTpmLimit(
-      token.tokensPerMinute,
-      workspaceMetadata.rateLimitRepairVersion
-    );
-
-    if (moneyEquals(token.monthlyBudgetUsd, tokenMonthlyBudgetUsd) && !repairTpm) {
-      return;
-    }
-
-    await deps.adminJson(context, "/key/update", {
-      method: "POST",
-      body: {
-        key: token.id,
-        ...(moneyEquals(token.monthlyBudgetUsd, tokenMonthlyBudgetUsd)
-          ? {}
-          : { max_budget: tokenMonthlyBudgetUsd }),
-        ...(repairTpm ? { tpm_limit: DEFAULT_LLM_GATEWAY_TPM_LIMIT } : {}),
-        metadata: {
-          ...metadata,
-          workspace: {
-            ...workspaceMetadata,
-            monthlyBudgetPercent,
-            ...(repairTpm
-              ? { rateLimitRepairVersion: LLM_GATEWAY_RATE_LIMIT_REPAIR_VERSION }
-              : {})
-          }
-        }
-      }
-    });
-  }));
 }
 
 function journeyBudgetMetadata(

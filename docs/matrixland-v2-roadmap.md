@@ -551,3 +551,5 @@ Auth 自己持有策略与审计，新迁移为 `schemas/auth/0003_entra_plugin_
 新增 core `0011_automatic_improvement_intake.sql` 与 mate `0002_improvement_event_outbox.sql`。本地完整质量流程 2,494 项测试通过、失败 0，类型检查与生产构建通过；随后补充真实 Portal 身份路由、协调任务收尾和退避上限回归，核心与 Runtime 专项 23 项通过。11 个 Worker dry-run、Pages Functions 编译、设计系统、构建产物及国际化一致性检查通过。真实 SQLite 验证并发、去重、事务回滚、租约恢复、失效权限、跨用户拒绝、源内容过滤及保留期限。
 
 本地浏览器使用实际 Portal 页面、采集服务、Runtime/MCP handler 与独立 SQLite，Auth 和 Apps 为合成绑定，验证中文开启、刷新持久化、失败事件生成事项、英文报告、来源展示、故障清空与恢复、Runtime 关闭限制及策略停用。焦点为橙色下划线，无外框。截图 `output/product/runtime-feedback-acceptance.jpg`。未调用真实模型，未改变生产采集策略。此记录对应开发分支；合入、部署及线上核验另记。生产 Models/Mate Runtime 仍关闭，因此不能描述为生产 Agent 已自动采集或自动修复。
+
+发布前检查发现安装器未渲染既有 Runtime scheduled handler 的 Cron Trigger，已补齐正式部署的每分钟触发；初始 staging 不创建触发器。该触发器同时驱动既有邮件收件箱处理和每五分钟计划任务，新采集投递在每分钟执行。未启用 mate 的安装不部署 Runtime 或触发器。增加安装器回归验证双向服务绑定、组织标识、正式迁移目录和 staging 隔离；生产当前仍不启用该服务。

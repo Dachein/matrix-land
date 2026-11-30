@@ -1,3 +1,4 @@
+import {requireEntraAdmission} from './entraAdmission.ts';
 import { createEntraIdentityProvider, EntraIdentityError } from "../../../../packages/identity-entra/src/index.ts";
 import { requireEntraAuthConfig } from "../configuration.ts";
 import { randomBase64Url, sha256 } from "../crypto.ts";
@@ -14,6 +15,7 @@ import type { OAuthStatePayload } from "./types.ts";
 // The host owns OAuth state, explicit account linking, allowlists and platform sessions.
 export async function startEntraLogin(request: Request, env: Env) {
   const config = requireEntraAuthConfig(env);
+  const admission = await requireEntraAdmission(env);
   const requestUrl = new URL(request.url);
   const redirectPath = normalizeRedirectPath(requestUrl.searchParams.get("redirect") ?? env.POST_LOGIN_REDIRECT_PATH ?? "/home");
   const returnTo = normalizeLoginReturnTo(request, env, requestUrl.searchParams.get("return_to"));
@@ -24,6 +26,7 @@ export async function startEntraLogin(request: Request, env: Env) {
   const stateToken = await signAuthToken(env, {
     linkUserId: linkingUser?.id,
     typ: "oauth_state",
+    providerRevision: admission.revision,
     state,
     nonce,
     verifier,
@@ -81,9 +84,13 @@ export async function completeEntraLogin(request: Request, env: Env, requestId: 
   if (!consumedState) return redirectToLoginError(request, "oauth_state_expired_or_consumed");
 
   try {
+    const providerRevision = statePayload.providerRevision ?? 0;
+    if (!Number.isSafeInteger(providerRevision) || providerRevision < 0) throw new HttpError(401, "invalid_oauth_state");
+    await requireEntraAdmission(env, providerRevision);
     const { provider, providerSubject: subject, tenantId, objectId } = await createEntraIdentityProvider(config).authenticate({
       code, verifier: statePayload.verifier, nonce: statePayload.nonce
     });
+    await requireEntraAdmission(env, providerRevision);
     let sessionUser = await readUniqueAuthUserByProvider(env, provider, subject);
     if (statePayload.linkUserId) {
       const verifiedUser = await requireAuthoritativeSessionUser(request, env);
@@ -93,19 +100,24 @@ export async function completeEntraLogin(request: Request, env: Env, requestId: 
       // Do not overwrite a different established provider identity.
       const result = await env.AUTH_DB.prepare(`UPDATE auth_users SET provider = ?, provider_subject = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ? AND status = 'active' AND (provider_subject IS NULL OR provider_subject = '' OR (provider = ? AND provider_subject = ?))
-        AND NOT EXISTS (SELECT 1 FROM auth_users other WHERE other.provider = ? AND other.provider_subject = ? AND other.id <> ?)`)
-        .bind(provider, subject, verifiedUser.id, provider, subject, provider, subject, verifiedUser.id).run();
+        AND NOT EXISTS (SELECT 1 FROM auth_users other WHERE other.provider = ? AND other.provider_subject = ? AND other.id <> ?)
+        AND COALESCE((SELECT enabled FROM auth_identity_plugin_events ORDER BY revision DESC LIMIT 1),1)=1
+        AND COALESCE((SELECT MAX(revision) FROM auth_identity_plugin_events),0)=?`)
+        .bind(provider, subject, verifiedUser.id, provider, subject, provider, subject, verifiedUser.id, providerRevision).run();
       if (!result.meta.changes) throw new HttpError(409, "identity_link_conflict");
       sessionUser = await readUniqueAuthUserByProvider(env, provider, subject);
     }
     if (!sessionUser) throw new HttpError(428, "identity_link_required");
     if (sessionUser.status !== "active") throw new HttpError(403, "auth_user_inactive");
     await requireLoginEmailAllowed(env, sessionUser.email);
-    return await finishConfirmedLogin(request, env, {
+    await requireEntraAdmission(env, providerRevision);
+    const response = await finishConfirmedLogin(request, env, {
       identity: { provider, tenantId, objectId, principalName: sessionUser.email ?? "", avatarUrl: "" },
       redirectPath: statePayload.redirectPath, returnTo: statePayload.returnTo,
       requestId, runtimeUser: sessionUser, sessionUser
     });
+    await requireEntraAdmission(env, providerRevision);
+    return response;
   } catch (error) {
     return redirectToLoginError(request, (error instanceof HttpError || error instanceof EntraIdentityError) ? error.message : "entra_login_failed");
   }

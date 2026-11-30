@@ -1,3 +1,4 @@
+import {proxyEntraLifecycle} from './entra.ts';
 import {dispatchLiteLlmAdmin,liteLlmAdminManifest} from '../../../packages/admin-litellm/src/plugin.ts';
 import {liteLlmDependencies, readLiteLlmAdmission, readLiteLlmLifecycle, updateLiteLlmLifecycle} from './lifecycle.ts';
 import {requireAdminPortalUser} from '../identity/index.ts';
@@ -14,12 +15,13 @@ export function createAdminPluginDispatcher(authorize:(context:PagesContext)=>Pr
    const origin=context.request.headers.get('origin');
    if((origin&&origin!==new URL(context.request.url).origin)||context.request.headers.get('sec-fetch-site')==='cross-site')return json({error:'admin_plugin_origin_invalid'},{status:403});
   }
+  if(path==='admin/plugins/entra/lifecycle')return proxyEntraLifecycle(context);
   const {moduleEnabled,configured}=liteLlmDependencies(context);
   const lifecycle=await readLiteLlmAdmission(context.env.DB);
   const status=!lifecycle.enabled||!moduleEnabled?'disabled':!configured?'configuration_required':'available';
   const manifest={...liteLlmAdminManifest,status,lifecycle,dependencies:{moduleEnabled,configured}};
   const reply=(body:unknown,status=200)=>json(body,{status,headers:{'cache-control':'no-store'}});
-  if(path==='admin/plugins'&&context.request.method==='GET')return reply({apiVersion:1,plugins:[manifest]});
+  if(path==='admin/plugins'&&context.request.method==='GET')return reply({apiVersion:1,plugins:[manifest,{id:'entra',kind:'identity',status:'check_required',lifecycleEndpoint:'/api/admin/plugins/entra/lifecycle',requiredRole:'admin'}]});
   if(path==='admin/plugins/litellm/lifecycle'){
    if(context.request.method==='GET')return reply(await readLiteLlmLifecycle(context));
    if(context.request.method==='POST')return reply(await updateLiteLlmLifecycle(context,actor.id));

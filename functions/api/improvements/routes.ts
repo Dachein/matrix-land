@@ -6,6 +6,12 @@ export const dispatchImprovementRoutes: ApiRouteHandler = async (context,service
     const result = await services.improvementsApi.create(context);
     return json(result, { status: result.replayed ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
   }
+  const sourceMatch = /^improvements\/([a-f0-9-]{36})\/sources(?:\/([a-f0-9-]{36}))?$/.exec(path);
+  if (sourceMatch && !sourceMatch[2] && context.request.method === 'POST') {
+    const result = await services.improvementsApi.attachSource(context, sourceMatch[1]);
+    return json(result, { status: result.replayed ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
+  }
+  if (sourceMatch?.[2] && context.request.method === 'GET') return json(await services.improvementsApi.readSource(context, sourceMatch[1], sourceMatch[2]), { headers: { 'Cache-Control': 'no-store' } });
   const match = /^improvements\/([a-f0-9-]{36})(\/proposal)?$/.exec(path);
   if (match && !match[2] && context.request.method === 'GET') return json(await services.improvementsApi.detail(context,match[1]), { headers: { 'Cache-Control': 'no-store' } });
   if (match?.[2] && context.request.method === 'POST') {

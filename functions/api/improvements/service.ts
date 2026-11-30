@@ -1,5 +1,6 @@
 import { HttpError, requireDb } from '../http.ts';
 import type { PagesContext } from '../env.ts';
+import { sourceReference, sourceSnapshot, requireSourceModule, type SourceResolver } from './sources.ts';
 
 type Identity = { id: string };
 type SignalInput = { title: string; description: string; subjectType: string; subjectId: string };
@@ -44,7 +45,7 @@ async function ownedSignal(db: D1Database, id: string, author: string) {
   return signal;
 }
 
-export function createImprovementsApi(deps: { resolveCurrentUser(context: PagesContext): Promise<Identity> }) {
+export function createImprovementsApi(deps: { resolveCurrentUser(context: PagesContext): Promise<Identity>; resolveSource?: SourceResolver }) {
   return {
     async list(context: PagesContext) {
       const user = await deps.resolveCurrentUser(context); const db = requireDb(context.env.DB);
@@ -79,8 +80,42 @@ export function createImprovementsApi(deps: { resolveCurrentUser(context: PagesC
       const user = await deps.resolveCurrentUser(context); const db = requireDb(context.env.DB);
       const signal = await ownedSignal(db,id,user.id);
       const task = await db.prepare('SELECT id, objective, acceptance_criteria AS acceptanceCriteria, status, created_at AS createdAt FROM improvement_tasks WHERE signal_id = ? AND author_user_id = ?').bind(id,user.id).first();
-      const events = await db.prepare('SELECT kind, created_at AS createdAt FROM improvement_events WHERE signal_id = ? ORDER BY created_at, rowid').bind(id).all();
-      return { signal, task, events: events.results ?? [] };
+      const events = await db.prepare('SELECT id, kind, created_at AS createdAt FROM improvement_events WHERE signal_id = ? ORDER BY created_at, rowid').bind(id).all();
+      const sources = await db.prepare('SELECT id, kind, reference_json AS reference, created_at AS createdAt FROM improvement_sources WHERE signal_id = ? AND author_user_id = ? ORDER BY created_at, id').bind(id,user.id).all<{id:string;kind:string;reference:string;createdAt:string}>();
+      const references = (sources.results ?? []).map(source => ({ ...source, reference: JSON.parse(source.reference) }));
+      const history = [...(events.results ?? []) as {id:string;kind:string;createdAt:string}[], ...references.map(source => ({id:source.id,kind:'source.attached',createdAt:source.createdAt}))];
+      history.sort((a,b) => a.createdAt.localeCompare(b.createdAt));
+      return { signal, task, sources: references, events: history };
+    },
+    async attachSource(context: PagesContext, id: string) {
+      const user = await deps.resolveCurrentUser(context); const db = requireDb(context.env.DB);
+      await ownedSignal(db,id,user.id);
+      const reference = sourceReference(await body(context.request));
+      requireSourceModule(context, reference);
+      if (!deps.resolveSource) throw new HttpError(503, 'improvement_source_unavailable');
+      const snapshot = await sourceSnapshot(await deps.resolveSource(context, reference));
+      const sourceId = crypto.randomUUID(), now = new Date().toISOString(), key = JSON.stringify(reference);
+      // One atomic insert enforces both the source deduplication and per-report cap.
+      await db.prepare(`INSERT INTO improvement_sources(id,signal_id,author_user_id,kind,reference_json,snapshot_json,created_at)
+        SELECT ?,?,?,?,?,?,? WHERE (SELECT count(*) FROM improvement_sources WHERE signal_id = ?) < 20
+        ON CONFLICT(author_user_id,kind,reference_json) DO NOTHING`).bind(sourceId,id,user.id,reference.kind,key,JSON.stringify(snapshot),now,id).run();
+      const source = await db.prepare('SELECT id, signal_id AS signalId, created_at AS createdAt FROM improvement_sources WHERE author_user_id = ? AND kind = ? AND reference_json = ?').bind(user.id,reference.kind,key).first<{id:string;signalId:string;createdAt:string}>();
+      if (!source) throw new HttpError(409, 'improvement_source_limit');
+      if (source.signalId !== id) throw new HttpError(409, 'improvement_source_already_linked');
+      return { source: {id:source.id,kind:reference.kind,reference,createdAt:source.createdAt}, replayed: source.id !== sourceId };
+    },
+    async readSource(context: PagesContext, id: string, sourceId: string) {
+      const user = await deps.resolveCurrentUser(context); const db = requireDb(context.env.DB);
+      await ownedSignal(db,id,user.id);
+      const source = await db.prepare('SELECT reference_json AS reference, snapshot_json AS snapshot, created_at AS createdAt FROM improvement_sources WHERE id = ? AND signal_id = ? AND author_user_id = ?').bind(sourceId,id,user.id).first<{reference:string;snapshot:string;createdAt:string}>();
+      if (!source) throw new HttpError(404, 'improvement_source_not_found');
+      if (!deps.resolveSource) throw new HttpError(503, 'improvement_source_unavailable');
+      const reference = sourceReference(JSON.parse(source.reference));
+      requireSourceModule(context, reference);
+      // Never return a cached snapshot when the source can no longer be read.
+      const current = await sourceSnapshot(await deps.resolveSource(context, reference));
+      const snapshot = JSON.parse(source.snapshot) as Awaited<ReturnType<typeof sourceSnapshot>>;
+      return { reference, snapshot, capturedAt: source.createdAt, changed: current.sha256 !== snapshot.sha256 };
     },
     async propose(context: PagesContext, id: string) {
       const user = await deps.resolveCurrentUser(context); const db = requireDb(context.env.DB);

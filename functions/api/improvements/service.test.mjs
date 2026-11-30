@@ -5,11 +5,12 @@ import { readFileSync } from 'node:fs';
 import { createImprovementsApi } from './service.ts';
 import { dispatchImprovementRoutes } from './routes.ts';
 
-function fixture(t) {
+function fixture(t, overrides = {}) {
   const sql = new DatabaseSync(':memory:'); t.after(() => sql.close());
   sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE users(id TEXT PRIMARY KEY); INSERT INTO users VALUES('alice'),('bob');");
   const migration = readFileSync(new URL('../../../schemas/core/0004_improvements.sql',import.meta.url),'utf8');
   sql.exec(migration); sql.exec(migration);
+  sql.exec(readFileSync(new URL('../../../schemas/core/0005_improvement_sources.sql',import.meta.url),'utf8'));
   const db = {
     prepare(query) {
       return { bind(...args) {
@@ -28,8 +29,8 @@ function fixture(t) {
   const api = createImprovementsApi({ async resolveCurrentUser(context) {
     if (!context.user) throw Object.assign(new Error('unauthorized'),{status:401});
     return {id:context.user};
-  }});
-  const ctx = (user='alice', input, key='request-0001') => ({user, env:{DB:db},request:new Request('https://portal.test/api/improvements', {
+  }, ...overrides });
+  const ctx = (user='alice', input, key='request-0001') => ({user, env:{DB:db,WORKSPACE_MODULES_JSON:'["discussions","mate"]'},request:new Request('https://portal.test/api/improvements', {
     method:input===undefined?'GET':'POST', headers:{'content-type':'application/json','idempotency-key':key},
     ...(input===undefined?{}:{body:JSON.stringify(input)})
   })});
@@ -57,7 +58,7 @@ test('authors cannot list, read or propose against another author feedback',asyn
 });
 test('authentication is required before all operations',async t=>{
  const {api,ctx}=fixture(t);
- for (const method of ['list','create','detail','propose']) await assert.rejects(()=>api[method](ctx('',feedback),'unknown'),{status:401});
+ for (const method of ['list','create','detail','propose','attachSource','readSource']) await assert.rejects(()=>api[method](ctx('',feedback),'unknown'),{status:401});
 });
 test('idempotency key conflicts preserve original content; keys are author scoped',async t=>{
  const {api,ctx}=fixture(t); await api.create(ctx('alice',feedback));
@@ -117,4 +118,69 @@ test('stable keyset pagination neither loses tied timestamps nor accepts another
  const page2=await api.list(context);assert.equal(page2.signals.length,2);assert.equal(page2.nextCursor,null);
  assert.equal(new Set([...page1.signals,...page2.signals].map(s=>s.id)).size,102);
  context.user='bob';await assert.rejects(()=>api.list(context),{status:404});
+});
+
+test('source attachment is private, deduplicated and preserves original provenance across edits',async t=>{
+ let content='Original post'; const seen=[];
+ const {api,ctx,sql}=fixture(t,{resolveSource:async(context,ref)=>{seen.push({user:context.user,ref});return{title:'Forum title',content};}});
+ const {signal}=await api.create(ctx('alice',feedback));const ref={kind:'forum_topic',topicId:'topic-one'};
+ const first=await api.attachSource(ctx('alice',ref),signal.id);assert.equal(first.replayed,false);
+ content='Edited post';const replay=await api.attachSource(ctx('alice',ref),signal.id);assert.equal(replay.replayed,true);assert.equal(replay.source.id,first.source.id);
+ const detail=await api.detail(ctx(),signal.id);assert.equal(detail.sources.length,1);assert.equal(detail.events.filter(e=>e.kind==='source.attached').length,1);
+ assert.equal(JSON.stringify(detail).includes('Original post'),false);
+ const source=await api.readSource(ctx(),signal.id,first.source.id);assert.equal(source.snapshot.content,'Original post');assert.equal(source.changed,true);
+ assert.equal(source.snapshot.sha256.length,64);assert.deepEqual(seen[0],{user:'alice',ref});
+ await assert.rejects(()=>api.readSource(ctx('bob'),signal.id,first.source.id),{status:404});
+ await assert.rejects(()=>api.attachSource(ctx('bob',ref),signal.id),{status:404});
+ assert.equal(sql.prepare('SELECT count(*) n FROM improvement_sources').get().n,1);
+});
+test('revoked sources never expose stored snapshots and unavailable sources do not get attached',async t=>{
+ let allowed=true; const {api,ctx}=fixture(t,{resolveSource:async()=>{if(!allowed)throw Object.assign(new Error('not found'),{status:404});return{title:'Private',content:'private source content'};}});
+ const {signal}=await api.create(ctx('alice',feedback));const ref={kind:'forum_topic',topicId:'topic-one'};
+ const {source}=await api.attachSource(ctx('alice',ref),signal.id);allowed=false;
+ await assert.rejects(()=>api.readSource(ctx(),signal.id,source.id),{status:404});
+ await assert.rejects(()=>api.attachSource(ctx('alice',{kind:'forum_topic',topicId:'topic-two'}),signal.id),{status:404});
+ assert.equal((await api.detail(ctx(),signal.id)).sources.length,1);
+});
+test('one author can consolidate distinct sources but cannot link a source to two reports; other authors remain independent',async t=>{
+ const {api,ctx}=fixture(t,{resolveSource:async()=>({title:'Post',content:'Text'})});
+ const a=(await api.create(ctx('alice',feedback))).signal;
+ const b=(await api.create(ctx('alice',feedback,'another-key'))).signal;
+ const c=(await api.create(ctx('bob',feedback))).signal;
+ const ref={kind:'forum_topic',topicId:'topic-one'};
+ await api.attachSource(ctx('alice',ref),a.id);
+ await api.attachSource(ctx('alice',{kind:'agent_run',mateId:'mate-one',taskId:'task-one',runId:'run-one'}),a.id);
+ await assert.rejects(()=>api.attachSource(ctx('alice',ref),b.id),{status:409});
+ assert.equal((await api.detail(ctx(),b.id)).sources.length,0);
+ assert.equal((await api.detail(ctx(),a.id)).sources.length,2);
+ assert.equal((await api.attachSource(ctx('bob',ref),c.id)).replayed,false);
+});
+test('source validation rejects privilege fields and arbitrary URLs before resolving; snapshots are bounded',async t=>{
+ let calls=0;const {api,ctx}=fixture(t,{resolveSource:async()=>{calls++;return{title:'T'.repeat(200),content:'C'.repeat(9000)};}});
+ const {signal}=await api.create(ctx('alice',feedback));
+ for(const ref of [{kind:'forum_topic',topicId:'https://evil.test'},{kind:'forum_topic',topicId:'topic',userId:'bob'},{kind:'agent_run',mateId:'mate',taskId:'task'},{kind:'other'},{}]) await assert.rejects(()=>api.attachSource(ctx('alice',ref),signal.id),{status:400});
+ assert.equal(calls,0);
+ const {source}=await api.attachSource(ctx('alice',{kind:'forum_topic',topicId:'topic'}),signal.id);
+ const result=await api.readSource(ctx(),signal.id,source.id);assert.equal(result.snapshot.title.length,160);assert.equal(result.snapshot.content.length,8000);assert.equal(result.snapshot.truncated,true);
+});
+test('source cap is atomic and retries at the cap still resolve the original attachment',async t=>{
+ const {api,ctx}=fixture(t,{resolveSource:async()=>({title:'Post',content:'Text'})});const {signal}=await api.create(ctx('alice',feedback));
+ for(let i=0;i<20;i++)await api.attachSource(ctx('alice',{kind:'forum_topic',topicId:`topic-${i}`}),signal.id);
+ await assert.rejects(()=>api.attachSource(ctx('alice',{kind:'forum_topic',topicId:'topic-extra'}),signal.id),{status:409});
+ assert.equal((await api.attachSource(ctx('alice',{kind:'forum_topic',topicId:'topic-0'}),signal.id)).replayed,true);
+ assert.equal((await api.detail(ctx(),signal.id)).sources.length,20);
+});
+test('source routes use replay status and never cache source snapshots',async t=>{
+ const {api,ctx}=fixture(t,{resolveSource:async()=>({title:'Post',content:'Text'})});const services={improvementsApi:api};const {signal}=await api.create(ctx('alice',feedback));const ref={kind:'forum_topic',topicId:'topic-one'};
+ const path=`improvements/${signal.id}/sources`;const first=await dispatchImprovementRoutes(ctx('alice',ref),services,path);assert.equal(first.status,201);
+ const {source}=await first.json();assert.equal((await dispatchImprovementRoutes(ctx('alice',ref),services,path)).status,200);
+ const read=await dispatchImprovementRoutes(ctx(),services,`${path}/${source.id}`);assert.equal(read.headers.get('cache-control'),'no-store');assert.equal((await read.json()).snapshot.content,'Text');
+});
+test('disabling a source module blocks attachment and snapshot reads before contacting that source',async t=>{
+ let calls=0;const {api,ctx}=fixture(t,{resolveSource:async()=>{calls++;return{title:'Post',content:'Text'};}});
+ const {signal}=await api.create(ctx('alice',feedback));const ref={kind:'forum_topic',topicId:'topic-one'};const {source}=await api.attachSource(ctx('alice',ref),signal.id);
+ const disabled=ctx('alice',ref);disabled.env.WORKSPACE_MODULES_JSON='[]';
+ await assert.rejects(()=>api.attachSource(disabled,signal.id),{status:404});
+ await assert.rejects(()=>api.readSource(disabled,signal.id,source.id),{status:404});
+ assert.equal(calls,1);
 });

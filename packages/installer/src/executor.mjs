@@ -1,4 +1,4 @@
-import { mkdir, writeFile, readFile, rm, cp, readdir } from 'node:fs/promises';
+import { mkdir, rm, cp } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { buildPlan } from './plan.mjs';
@@ -12,6 +12,7 @@ import { initializeEntra, initializeLiteLLM, initializeKnowledgeResource } from 
 import { deployServer, backupAndRestoreServer } from './server.mjs';
 import { deployWithMetadataRetry } from './deployRetry.mjs';
 import { backupFtsDatabase } from './databaseBackup.mjs';
+import { matchingPortalDeployment, portalReleaseCommitMessage, preparePortalRelease, recordPortalRelease } from './portalRelease.mjs';
 
 export async function applyPlan(plan,root,{directory=resolve(root,'.workspace',plan.installationId),env=process.env,fetchImpl=fetch,run=command,onProgress=()=>{}}={}){
  const expected=await buildPlan(plan.config,root,{upgrade:plan.mode==='upgrade'});if(expected.id!==plan.id)throw new Error('reviewed_plan_changed_regenerate_plan');
@@ -84,18 +85,21 @@ export async function applyPlan(plan,root,{directory=resolve(root,'.workspace',p
     const project=`${plan.installationId}-portal`,projectPath=`/pages/projects/${project}`;
     const existing=await cf.request(projectPath,{missing:true});if(existing&&!state.portalProject)throw new Error('pages_project_not_owned');
     if(!existing){state.portalProject={name:project,status:'creating'};await save();await cf.request('/pages/projects',{method:'POST',body:{name:project,production_branch:'main'}});}
-    const cwd=resolve(generated,'portal');await mkdir(cwd,{recursive:true,mode:0o700});await atomicJson(resolve(cwd,'wrangler.json'),renderWorker('portal',plan,state,root));
-    // Publish a complete artifact instead of relying on Pages' temporary build
-    // beside a symlinked functions directory. All file-based routes and
-    // middleware are compiled into the stable advanced-mode Worker first.
-    await rm(resolve(cwd,'functions'),{force:true});
-    const artifact=resolve(cwd,'artifact'),bundle=resolve(cwd,'functions-bundle');
-    await rm(artifact,{recursive:true,force:true});await rm(bundle,{recursive:true,force:true});
-    await cp(resolve(root,'dist'),artifact,{recursive:true});
-    await wr(['pages','functions','build',resolve(root,'functions'),'--outdir',bundle,'--compatibility-date','2026-10-01','--compatibility-flags','nodejs_compat','global_fetch_strictly_public'],{cwd});
-    await cp(resolve(bundle,'index.js'),resolve(artifact,'_worker.js'));
-    await wr(['pages','secret','bulk','--project-name',project],{cwd,input:JSON.stringify(secretsFor('portal'))});
-    await wr(['pages','deploy',artifact,'--project-name',project,'--branch','main','--no-bundle'],{cwd});
+    const previous=state.portalPublication;
+    if(previous?.planId!==plan.id || !matchingPortalDeployment(existing,previous.id)){
+     const cwd=resolve(generated,'portal');await mkdir(cwd,{recursive:true,mode:0o700});await atomicJson(resolve(cwd,'wrangler.json'),renderWorker('portal',plan,state,root));
+     // Compile the routes and middleware into the advanced-mode Worker beside the static assets.
+     await rm(resolve(cwd,'functions'),{force:true});
+     const artifact=resolve(cwd,'artifact'),bundle=resolve(cwd,'functions-bundle');
+     await rm(artifact,{recursive:true,force:true});await rm(bundle,{recursive:true,force:true});
+     await cp(resolve(root,'dist'),artifact,{recursive:true});
+     await wr(['pages','functions','build',resolve(root,'functions'),'--outdir',bundle,'--compatibility-date','2026-10-01','--compatibility-flags','nodejs_compat','global_fetch_strictly_public'],{cwd});
+     await cp(resolve(bundle,'index.js'),resolve(artifact,'_worker.js'));
+     await wr(['pages','secret','bulk','--project-name',project],{cwd,input:JSON.stringify(secretsFor('portal'))});
+     state.portalPublication=await preparePortalRelease(artifact,plan.id);
+     await save();
+     await wr(['pages','deploy',artifact,'--project-name',project,'--branch','main','--commit-message',portalReleaseCommitMessage(state.portalPublication.id),'--no-bundle'],{cwd});
+    }
     const domain=plan.config.domains.portalHostname;const domains=await cf.request(`${projectPath}/domains`);
     if(!domains.some(x=>x.name===domain))await cf.request(`${projectPath}/domains`,{method:'POST',body:{name:domain}});
     const records=await cf.request(`/zones/${plan.config.cloudflare.zoneId}/dns_records?name=${encodeURIComponent(domain)}`,{global:true});
@@ -106,7 +110,8 @@ export async function applyPlan(plan,root,{directory=resolve(root,'.workspace',p
    if(step.id==='verify'){
     const checks=[];
     for(const name of plan.services.filter(n=>n!=='gateway')){const hostname=name==='portal'?plan.config.domains.portalHostname:plan.config.domains.services[registry[name].domain??name],path=name==='portal'?'/api/public/brand':name==='miniapp'?'/api/miniapp/v1/health':'/health';const response=await fetchImpl(`https://${hostname}${path}`,{redirect:'error',signal:AbortSignal.timeout(30000)});if(!response.ok)throw new Error(`deployed_health_failed:${name}:${response.status}`);const body=await response.json();if(name==='portal'?!body.brand:body.ok!==true)throw new Error(`deployed_health_invalid:${name}`);checks.push({service:name,status:'passed'});}
-    state.deployedServices=plan.services;state.deployedRelease=plan.release;state.deployedFingerprint=plan.fingerprint;state.acceptance={status:'pending',checks:['owner-email-login-and-claim',...(plan.config.identity.entra.mode==='disabled'?[]:['entra-real-login']),...(plan.config.models.mode==='disabled'?[]:['model-call-from-cloud'])]};await save();return {checks,acceptance:state.acceptance};
+    const portalRelease=await recordPortalRelease({cf,fetchImpl,plan,state});
+    state.deployedServices=plan.services;state.deployedRelease=plan.release;state.deployedFingerprint=plan.fingerprint;state.acceptance={status:'pending',checks:['owner-email-login-and-claim',...(plan.config.identity.entra.mode==='disabled'?[]:['entra-real-login']),...(plan.config.models.mode==='disabled'?[]:['model-call-from-cloud'])]};await save();return {checks,portalRelease,acceptance:state.acceptance};
    }
    throw new Error(`unsupported_step:${step.id}`);
   }

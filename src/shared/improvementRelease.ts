@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import {portalReleaseEvidenceSchema} from './portalRelease.ts';
 
 export const releaseCoordinate = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/);
 export const releaseOutcome = z.enum(['improved', 'unchanged', 'regressed', 'inconclusive']);
@@ -18,13 +19,15 @@ export const releaseObservationInputSchema = z.object({
 }).strict();
 
 export type AppReleaseEvidence = z.infer<typeof appReleaseEvidenceSchema>;
+export const releaseEvidenceSchema = z.union([portalReleaseEvidenceSchema, appReleaseEvidenceSchema]);
+export type ReleaseEvidence = z.infer<typeof releaseEvidenceSchema>;
 export type ReleaseObservationInput = z.infer<typeof releaseObservationInputSchema>;
 export type ReleaseObservation = Pick<ReleaseObservationInput, 'acceptanceId' | 'outcome' | 'evidence'> & {
   id: string;
   revision: number;
   deliveryId: string;
   acceptanceRevision: number;
-  release: AppReleaseEvidence;
+  release: ReleaseEvidence;
   recordedAt: string;
 };
 export type ReleaseFollowUp = {

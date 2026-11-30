@@ -1,4 +1,6 @@
 export interface Env {
+  ASSETS?: Fetcher;
+  WORKSPACE_ORG_ID?: string;
   WORKSPACE_VERIFICATION_ENABLED?: string;
   WORKSPACE_MATE_EMAIL_DOMAIN?: string;
   WORKSPACE_EMAIL_ROUTING_DOMAIN?: string;

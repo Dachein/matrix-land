@@ -6,3 +6,6 @@
 
 /miniapp/workspace-login-mobile.webp
   Cache-Control: public, max-age=60, must-revalidate
+
+/matrixland-release.json
+  Cache-Control: no-store

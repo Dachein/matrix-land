@@ -1,8 +1,9 @@
-import { appReleaseEvidenceSchema, releaseCoordinate, releaseObservationInputSchema, type ReleaseFollowUp, type ReleaseFollowUps, type ReleaseObservation, type ReleaseObservationView } from '../../../src/shared/improvementRelease.ts';
+import { appReleaseEvidenceSchema, releaseCoordinate, releaseEvidenceSchema, releaseObservationInputSchema, type ReleaseFollowUp, type ReleaseFollowUps, type ReleaseObservation, type ReleaseObservationView } from '../../../src/shared/improvementRelease.ts';
 import type { PagesContext } from '../env.ts';
 import { HttpError, requireDb } from '../http.ts';
 import { body, requestKey } from './service.ts';
 import type { readAppReleaseEvidence, ReleaseReaderUser } from './releaseSource.ts';
+import {readPortalReleaseEvidence} from './portalReleaseSource.ts';
 
 type Dependencies = {
   resolveCurrentUser(context: PagesContext): Promise<ReleaseReaderUser>;
@@ -24,6 +25,7 @@ const followUpJson = "json_group_array(json_object('id',id,'title',title,'receiv
 async function readFollowUps(db: D1Database, userId: string, signalId: string, taskId: string, entry: ReleaseObservation): Promise<ReleaseFollowUps | null> {
   // Use the time each report was received as the feedback window boundary.
   // Both lists use one snapshot so a report moving between them appears once.
+  const appId = 'appId' in entry.release ? entry.release.appId : null;
   const row = await db.prepare(`
     WITH boundary AS (
       SELECT (
@@ -51,8 +53,8 @@ async function readFollowUps(db: D1Database, userId: string, signalId: string, t
       )) AS sameApp
     FROM boundary
   `).bind(taskId, userId, entry.revision, userId, signalId,
-    signalId, userId, userId, entry.release.appId, entry.recordedAt, followUpLimit + 1,
-    userId, entry.release.appId, signalId, entry.recordedAt, followUpLimit + 1
+    signalId, userId, userId, appId, entry.recordedAt, followUpLimit + 1,
+    userId, appId, signalId, entry.recordedAt, followUpLimit + 1
   ).first<{through: string | null; related: string; sameApp: string}>();
   if (!row) return null;
   const related = JSON.parse(row.related) as ReleaseFollowUp[], sameApp = JSON.parse(row.sameApp) as ReleaseFollowUp[];
@@ -66,18 +68,19 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
   async function owned(context: PagesContext, signalId: string) {
     const user = await deps.resolveCurrentUser(context), db = requireDb(context.env.DB);
     const task = await db.prepare(`
-      SELECT t.id, s.subject_id AS appId,
+      SELECT t.id, CASE WHEN s.subject_type='app' THEN s.subject_id END AS appId,
         EXISTS(SELECT 1 FROM improvement_merges WHERE source_signal_id=s.id) AS merged
       FROM improvement_tasks t
       JOIN improvement_signals s ON s.id=t.signal_id AND s.author_user_id=t.author_user_id
       JOIN users u ON u.id=t.author_user_id AND u.status='active'
-      WHERE s.id=? AND t.author_user_id=? AND s.subject_type='app'
-    `).bind(signalId, user.id).first<{ id: string; appId: string; merged: number }>();
-    if (!task || !releaseCoordinate.safeParse(task.appId).success) throw new HttpError(404, 'release_app_improvement_not_found');
+      WHERE s.id=? AND t.author_user_id=? AND (s.subject_type='app' OR (s.subject_type='workspace' AND s.subject_id='current'))
+    `).bind(signalId, user.id).first<{ id: string; appId: string | null; merged: number }>();
+    if (!task || (task.appId !== null && !releaseCoordinate.safeParse(task.appId).success)) throw new HttpError(404, 'release_app_improvement_not_found');
     return { user, db, task };
   }
 
-  async function readRelease(context: PagesContext, user: ReleaseReaderUser, appId: string, deploymentId?: string) {
+  async function readRelease(context: PagesContext, user: ReleaseReaderUser, appId: string | null, deploymentId?: string) {
+    if (appId === null) return readPortalReleaseEvidence(context, deploymentId);
     const parsed = appReleaseEvidenceSchema.safeParse(await deps.readRelease(context, user, appId, deploymentId));
     if (!parsed.success || parsed.data.appId !== appId || (deploymentId ? parsed.data.deploymentId !== deploymentId : parsed.data.status !== 'published')) throw new HttpError(502, 'release_source_invalid');
     return parsed.data;
@@ -92,15 +95,17 @@ export function createImprovementReleaseObservationsApi(deps: Dependencies) {
     const data = releaseObservationInputSchema.parse(JSON.parse(row.input_json));
     return {
       id: row.id, revision: row.revision, acceptanceId: row.acceptance_id, deliveryId: row.delivery_id, acceptanceRevision: row.acceptance_revision,
-      release: appReleaseEvidenceSchema.parse(JSON.parse(row.release_json)),
+      release: releaseEvidenceSchema.parse(JSON.parse(row.release_json)),
       outcome: data.outcome, evidence: data.evidence, recordedAt: row.created_at
     };
   }
 
-  async function verifyObservedRelease(context: PagesContext, user: ReleaseReaderUser, appId: string, entry: ReleaseObservation) {
-    if (entry.release.appId !== appId) throw new HttpError(502, 'release_source_invalid');
-    const current = await readRelease(context, user, appId, entry.release.deploymentId);
-    if (current.version !== entry.release.version || current.artifactSha256 !== entry.release.artifactSha256) {
+  async function verifyObservedRelease(context: PagesContext, user: ReleaseReaderUser, appId: string | null, entry: ReleaseObservation) {
+    const saved = entry.release;
+    if (('appId' in saved ? saved.appId : null) !== appId) throw new HttpError(502, 'release_source_invalid');
+    const current = await readRelease(context, user, appId, saved.deploymentId);
+    if (current.version !== saved.version || current.artifactSha256 !== saved.artifactSha256 ||
+      ('kind' in saved && (!('kind' in current) || current.sourceSha256 !== saved.sourceSha256 || current.deployedAt !== saved.deployedAt))) {
       throw new HttpError(502, 'release_source_invalid');
     }
     return current;

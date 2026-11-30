@@ -20,5 +20,5 @@ export const executionEn={
   modelUsage:'Model requests admitted',toolUsage:'Tool calls admitted',summary:'Agent report',summaryTruncated:'Showing the first 8,000 characters of the Agent report.',failures:'Failure codes',approvals:'Pending approvals',run:'Run reference',task:'Task reference',
   noRuns:'No execution has been authorized yet.',newAttempt:'Authorize another attempt',active:'Resolve the latest execution before authorizing another attempt.',
   attach:'Use this run in a delivery report',attached:'The run is available in the delivery form below. Check the evidence before submitting.',
-  useSuggested:'Attach selected execution',suggestedHelp:'Use the selected run as a reference. Existing report text and check outcomes are preserved; attaching a run does not mark any check as passed.'
+  useSuggested:'Draft from selected execution',suggestedHelp:'Link this run and fill an empty report summary with the Agent’s notes. Review the evidence and record the outcome of each check.'
 } as const satisfies Record<keyof typeof import('./resources.execution.zh-CN').executionZhCN,string>;

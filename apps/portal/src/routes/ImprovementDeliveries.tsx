@@ -3,6 +3,7 @@ import {Button} from '../../../../src/portal/components/Button';
 import {FeedbackNotice} from '../../../../src/portal/components/FeedbackNotice';
 import {FormField,SelectInput,TextArea,TextInput} from '../../../../src/portal/components/FormField';
 import {useDeliveryI18n} from '../../../../src/portal/i18n/useDeliveryI18n';
+import {useI18n} from '../../../../src/portal/i18n';
 import {useExecutionI18n} from '../../../../src/portal/i18n/useExecutionI18n';
 import {useWorkspaceModules} from '../../../../src/portal/brand/PlatformBrandProvider';
 import {deliveriesClient as api} from '../../../../src/portal/improvements/deliveries';
@@ -14,17 +15,23 @@ import {canAcceptDelivery} from '../../../../src/portal/improvements/deliveryRev
 import {ImprovementReleaseObservations} from './ImprovementReleaseObservations';
 import {VerificationResultView} from './ImprovementVerifications';
 import {ImprovementEvidenceLink,useImprovementEvidenceFocus} from './ImprovementEvidenceLink';
+import type {SuggestedExecutionRun} from './ImprovementExecutions';
 
-const initialReport = (): DeliveryReport => ({summary:'',checks:[{criterion:'',outcome:'not_run',evidence:''}],artifacts:[]});
-export function ImprovementDeliveries({signalId,initialDeliveryId,readOnly,releaseScope,suggestedRun,suggestedVerification,verificationRevision=0}:{signalId:string;initialDeliveryId?:string;readOnly:boolean;releaseScope?:'app'|'portal';suggestedRun?:DeliveryReport['run'];suggestedVerification?:VerificationReceipt;verificationRevision?:number}) {
+function initialReport(criteria:string): DeliveryReport {
+  const lines=[...new Set(criteria.split(/\r\n|\r|\n/).map(line=>line.trim()).filter(Boolean))];
+  const checks=lines.length&&lines.length<=12&&lines.every(line=>line.length<=500)?lines:[''];
+  return {summary:'',checks:checks.map(criterion=>({criterion,outcome:'not_run',evidence:''})),artifacts:[]};
+}
+export function ImprovementDeliveries({signalId,acceptanceCriteria,initialDeliveryId,readOnly,releaseScope,suggestedRun,suggestedVerification,verificationRevision=0}:{signalId:string;acceptanceCriteria:string;initialDeliveryId?:string;readOnly:boolean;releaseScope?:'app'|'portal';suggestedRun?:SuggestedExecutionRun;suggestedVerification?:VerificationReceipt;verificationRevision?:number}) {
   const {t,locale} = useDeliveryI18n();
+  const {t:portalText}=useI18n();
   const {t:executionText}=useExecutionI18n();
   const {t:verificationText}=useVerificationI18n();
   const runtimeEnabled=useWorkspaceModules().includes('mate');
   const [view,setView] = useState<DeliveryView>(), [revision,setRevision] = useState(0);
   const [query,setQuery] = useState<{before?:number;delivery?:string}>(()=>initialDeliveryId?{delivery:initialDeliveryId}:{});
   const [loading,setLoading] = useState(true), [error,setError] = useState<unknown>(), [busy,setBusy] = useState(false);
-  const [editing,setEditing] = useState(false), [report,setReport] = useState<DeliveryReport>(initialReport);
+  const [editing,setEditing] = useState(false), [report,setReport] = useState<DeliveryReport>(()=>initialReport(acceptanceCriteria));
   const [reason,setReason] = useState(''), [confirmed,setConfirmed] = useState(false);
   const attempt = useRef<{payload:string;key:string} | undefined>(undefined), submitting = useRef(false);
   useEffect(()=>{
@@ -49,7 +56,7 @@ export function ImprovementDeliveries({signalId,initialDeliveryId,readOnly,relea
         setReason('');setConfirmed(false);
       } else {
         const key=retryKey(JSON.stringify({report,revision:view.revision}));
-        await api.submit(signalId,view.revision,report,key);setEditing(false);setReport(initialReport());
+        await api.submit(signalId,view.revision,report,key);setEditing(false);setReport(initialReport(acceptanceCriteria));
       }
       setQuery({});setRevision(value=>value+1);
     } catch(e) {setError(e);}
@@ -64,6 +71,12 @@ export function ImprovementDeliveries({signalId,initialDeliveryId,readOnly,relea
   const canAccept=canAcceptDelivery(view);
   const updateCheck=(index:number,change:Partial<DeliveryReport['checks'][number]>)=>setReport({...report,checks:report.checks.map((check,i)=>i===index?{...check,...change}:check)});
   const updateArtifact=(index:number,change:Partial<DeliveryReport['artifacts'][number]>)=>setReport({...report,artifacts:report.artifacts.map((artifact,i)=>i===index?{...artifact,...change}:artifact)});
+  function useRun(suggestion:SuggestedExecutionRun) {
+    const summary=suggestion.summary?.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').trim().slice(0,4000) ?? '';
+    setReport(current=>({...current, summary:current.summary.trim()?current.summary:summary,
+      run:suggestion.run,executionId:suggestion.executionId}));
+    setEditing(true);
+  }
   return <section className="improvement-deliveries" aria-label={t('title')}>
     <div className="improvements-toolbar"><h3>{t('title')}</h3><Button size="compact" disabled={busy||loading} onClick={()=>{setQuery({});setRevision(v=>v+1);}}>{t('refresh')}</Button></div>
     <p>{t('help')}</p>
@@ -87,11 +100,12 @@ export function ImprovementDeliveries({signalId,initialDeliveryId,readOnly,relea
         </>}</div>
       </div>}
       {!editing&&canSubmit&&!readOnly&&!view.readOnly&&<Button disabled={disabled} onClick={()=>setEditing(true)}>{t('new')}</Button>}
-      {suggestedRun&&runtimeEnabled&&canSubmit&&!readOnly&&!view.readOnly&&<div><p>{executionText('suggestedHelp')}</p><p><code>{suggestedRun.runId}</code></p><Button disabled={disabled} onClick={()=>{setReport(current=>({...current,run:suggestedRun}));setEditing(true);}}>{executionText('useSuggested')}</Button></div>}
+      {suggestedRun&&runtimeEnabled&&canSubmit&&!readOnly&&!view.readOnly&&<div><p>{executionText('suggestedHelp')}</p><p><code>{suggestedRun.run.runId}</code></p><Button disabled={disabled} onClick={()=>useRun(suggestedRun)}>{executionText('useSuggested')}</Button></div>}
       {suggestedVerification&&canSubmit&&!readOnly&&!view.readOnly&&<div><p>{verificationText('suggested')}</p><p><code>{suggestedVerification.candidate.sha256}</code></p><Button disabled={disabled} onClick={()=>{setReport(current=>({...current,verification:{requestId:suggestedVerification.requestId,candidateSha256:suggestedVerification.candidate.sha256}}));setEditing(true);}}>{verificationText('attach')}</Button></div>}
     </>}
     {editing&&<form className="improvement-form" onSubmit={(e:FormEvent)=>{e.preventDefault();void mutate();}}>
       <h4>{t('new')}</h4><p>{t('claims')}</p>
+      <div><strong>{portalText('improve.criteria')}</strong><p className="improvement-copy">{acceptanceCriteria}</p></div>
       {report.verification&&<div><p>{verificationText('reference')}: <code>{report.verification.requestId}</code></p><p>{verificationText('digest')}: <code>{report.verification.candidateSha256}</code></p><Button disabled={disabled} onClick={()=>setReport({...report,verification:undefined})}>{verificationText('removeProof')}</Button></div>}
       <FormField label={t('summary')} required><TextArea value={report.summary} disabled={disabled} maxLength={4000} onChange={e=>setReport({...report,summary:e.target.value})}/></FormField>
       {report.checks.map((check,index)=><fieldset key={index} disabled={disabled}><legend>{t('criterion')} {index+1}</legend>
@@ -108,8 +122,8 @@ export function ImprovementDeliveries({signalId,initialDeliveryId,readOnly,relea
         <Button onClick={()=>setReport({...report,artifacts:report.artifacts.filter((_,i)=>i!==index)})}>{t('remove')}</Button>
       </fieldset>)}
       <Button disabled={disabled||report.artifacts.length>=10} onClick={()=>setReport({...report,artifacts:[...report.artifacts,{label:'',url:''}]})}>{t('addArtifact')}</Button>
-      {runtimeEnabled?<label><input type="checkbox" disabled={disabled} checked={Boolean(report.run)} onChange={e=>setReport({...report,run:e.target.checked?{mateId:'',taskId:'',runId:''}:undefined})}/> {t('attachRun')}</label>:<p>{t('runDisabled')}</p>}
-      {report.run&&(['mateId','taskId','runId'] as const).map(key=><FormField key={key} label={t(key)} required><TextInput disabled={disabled} value={report.run![key]} maxLength={180} onChange={e=>setReport({...report,run:{...report.run!,[key]:e.target.value}})}/></FormField>)}
+      {runtimeEnabled?<label><input type="checkbox" disabled={disabled} checked={Boolean(report.run)} onChange={e=>setReport({...report,executionId:undefined,run:e.target.checked?{mateId:'',taskId:'',runId:''}:undefined})}/> {t('attachRun')}</label>:<p>{t('runDisabled')}</p>}
+      {report.run&&(['mateId','taskId','runId'] as const).map(key=><FormField key={key} label={t(key)} required><TextInput disabled={disabled} readOnly={Boolean(report.executionId)} value={report.run![key]} maxLength={180} onChange={e=>setReport({...report,run:{...report.run!,[key]:e.target.value}})}/></FormField>)}
       <div className="improvements-actions"><Button type="submit" disabled={disabled||!canSubmit||!deliveryReportSchema.safeParse(report).success} isLoading={busy}>{t('submit')}</Button><Button disabled={busy} onClick={()=>setEditing(false)}>{t('cancel')}</Button></div>
     </form>}
     {view&&!!view.events.length&&<section><h4>{t('history')}</h4><ol className="improvement-history">{view.events.map(event=><li key={event.id}><strong>#{event.revision} · {t(event.kind)}</strong><time>{new Date(event.createdAt).toLocaleString(locale)}</time>{event.reason&&<p>{event.reason}</p>}{event.kind==='accepted'&&<ImprovementEvidenceLink kind="improvement_acceptance" id={event.id}/>} {event.kind==='submitted'&&<Button disabled={busy||loading} size="compact" onClick={()=>setQuery({...query,delivery:event.deliveryId})}>{t('view')}</Button>}</li>)}</ol>{view.nextBefore&&<Button disabled={busy||loading} onClick={()=>setQuery({...query,before:view.nextBefore!})}>{t('more')}</Button>}{query.delivery&&<Button disabled={busy||loading} onClick={()=>setQuery({})}>{t('latest')}</Button>}</section>}

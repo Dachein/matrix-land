@@ -6,6 +6,7 @@ import type { ImprovementDetail } from "../../src/portal/improvements/api";
 import type { DeliveryView } from "../../src/shared/improvementDelivery";
 import type { VerificationPanel, VerificationReceipt } from "../../src/shared/improvementVerification";
 import type { ReleaseObservationView } from "../../src/shared/improvementRelease";
+import { defaultTaskExecutionLimits } from "../../src/shared/taskExecution";
 
 async function expectInsideViewport(locator: Locator) {
   await expect(locator).toBeVisible();
@@ -312,6 +313,76 @@ for (const [locale, width] of [["en", 320], ["zh-CN", 1261]] as const) {
     await page.getByRole("button", { name: new RegExp(longTitle) }).click();
     await expect(page.getByRole("heading", { name: longTitle, exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page.locator(".improvements-content"));
+  });
+}
+
+for (const [locale,width,fromRun] of [['en',1360,true],['zh-CN',320,false]] as const) {
+  test(`delivery requires explicit checks with a ${fromRun?'linked execution':'manual report'} at ${width}px`, async ({page}) => {
+    const en=locale==='en',id=crypto.randomUUID(),executionId=crypto.randomUUID(),deliveryId=crypto.randomUUID();
+    const createdAt='2026-12-01T00:00:00.000Z',limits=defaultTaskExecutionLimits;
+    const run={mateId:'mate-one',taskId:'task-one',runId:'run-one'};
+    const criteria='The ownership inbox opens twice without an error.';
+    const checks=fromRun?[criteria]:[criteria,'刷新后继续显示空收件箱。'];
+    const signal={id,title:'Ownership inbox',description:'Verify inbox loading',subjectType:'workspace',subjectId:'current',
+      status:'proposed',createdAt,mergedInto:null,intakeKind:'portal',intakeContext:'{}'} as const;
+    const attempt={id:executionId,attempt:1,mateId:run.mateId,releaseId:'release-one',createdAt,limits,runtimeTaskId:run.taskId,settled:true,admissionClosed:false};
+    const empty={revision:0,state:'draft',currentDeliveryId:null,readOnly:false,delivery:null,events:[],nextBefore:null} satisfies DeliveryView;
+    let delivery:DeliveryView=empty;
+    await page.setViewportSize({width,height:720});
+    await page.addInitScript(value=>localStorage.setItem('workspace-ai:locale',value),locale);
+    await mockPortalApis(page,{modules:fromRun?['studio','mate','connections']:['studio','connections']});
+    await page.route(/\/api\/improvements(?:\?.*)?$/,route=>route.fulfill({json:{signals:[signal],nextCursor:null}}));
+    const task={id:crypto.randomUUID(),objective:'Restore the inbox',acceptanceCriteria:checks.join('\n'),status:'draft'} as const;
+    await page.route(`**/api/improvements/${id}`,route=>route.fulfill({json:{signal,task,events:[],sources:[],merge:null,mergedReports:[]} satisfies ImprovementDetail}));
+    await page.route(/\/api\/improvements\/[^/]+\/executions\?/,route=>route.fulfill({json:{
+      latestAttempt:fromRun?1:0,readOnly:false,executions:fromRun?[attempt]:[],nextBefore:null,selected:fromRun?attempt:null,runtimeAvailable:fromRun,
+      task:fromRun?{id:run.taskId,mateId:run.mateId,activeRunId:run.runId,releaseId:attempt.releaseId,status:'completed',
+        execution:{usage:{modelRequests:1,toolCalls:0},limits},conclusion:{summary:'Agent supplied a draft summary.',failures:[],pendingApprovals:[]}}:null
+    }}));
+    await page.route(/\/api\/improvements\/[^/]+\/verifications\?/,route=>route.fulfill({json:{enabled:false,readOnly:false,currentSuite:null,suites:[],candidates:[],requests:[],suiteBefore:null,candidateBefore:null,before:null} satisfies VerificationPanel}));
+    await page.route(/\/api\/improvements\/[^/]+\/deliveries(?:\?.*)?$/,route=>{
+      if(route.request().method()==='GET')return route.fulfill({json:delivery});
+      const {report}=route.request().postDataJSON();
+      expect(report.executionId).toBe(fromRun?executionId:undefined);
+      expect(report.run).toEqual(fromRun?run:undefined);
+      expect(report.checks).toEqual(checks.map(criterion=>({criterion,outcome:'passed',evidence:'Two consecutive page loads succeeded.'})));
+      delivery={...empty,revision:1,state:'submitted',currentDeliveryId:deliveryId,delivery:{id:deliveryId,report,createdAt,actorKind:'portal',
+        run:fromRun?{id:run.runId,taskId:run.taskId,releaseId:attempt.releaseId,status:'completed'}:null,runAvailable:true}};
+      return route.fulfill({status:201,json:{eventId:deliveryId,revision:1,replayed:false}});
+    });
+    await page.route(`**/api/improvements/${id}/deliveries/review`,route=>{
+      expect(route.request().postDataJSON()).toMatchObject({decision:'accepted',confirmed:true,deliveryId,baseRevision:1});
+      delivery={...delivery,state:'accepted',revision:2};
+      return route.fulfill({status:201,json:{revision:2}});
+    });
+    await page.goto('/improvements/'+id);
+    const panel=page.getByRole('region',{name:en?'Delivery and review':'交付与验收'});
+    if(fromRun){
+      await page.getByRole('button',{name:'Use this run in a delivery report'}).click();
+      await panel.getByRole('button',{name:'Draft from selected execution'}).click();
+      await expect(panel.getByRole('textbox',{name:'Run ID',exact:true})).toHaveAttribute('readonly','');
+      await expect(panel.getByLabel('Change summary')).toHaveValue('Agent supplied a draft summary.');
+    }else{
+      await panel.getByRole('button',{name:'提交交付报告',exact:true}).click();
+      await panel.getByLabel('修改说明').fill('Manually checked the repaired inbox.');
+    }
+    const criterionInputs=panel.getByRole('textbox',{name:en?'Acceptance check':'验收项',exact:true});
+    await expect(criterionInputs).toHaveCount(checks.length);
+    for(const [index,criterion] of checks.entries()){
+      await expect(criterionInputs.nth(index)).toHaveValue(criterion);
+      const outcome=panel.getByRole('combobox',{name:en?'Reported outcome':'报告结果',exact:true}).nth(index);
+      await expect(outcome).toHaveValue('not_run');
+      await outcome.selectOption('passed');
+      await panel.getByRole('textbox',{name:en?'Method and evidence':'检查方法与证据',exact:true}).nth(index).fill('Two consecutive page loads succeeded.');
+    }
+    await expectNoHorizontalOverflow(panel);
+    await panel.getByRole('button',{name:en?'Submit report':'提交报告',exact:true}).click();
+    const accept=panel.getByRole('button',{name:en?'Accept delivery':'接受交付',exact:true});
+    await expect(accept).toBeDisabled();
+    await panel.getByLabel(en?'Review notes or reason for reopening':'验收说明或重新打开原因').fill('Checked the inbox against the proposal.');
+    await panel.getByRole('checkbox',{name:en?/I have checked this delivery/:/我已对照任务验收标准/}).check();
+    await accept.click();
+    await expect(panel.getByText(en?'Accepted':'已接受',{exact:true})).toBeVisible();
   });
 }
 

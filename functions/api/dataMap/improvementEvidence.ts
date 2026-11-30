@@ -6,6 +6,7 @@ type EventRow = {
   id: string; taskId: string; signalId: string; deliveryId: string; revision: number;
   createdAt: string; status: 'submitted' | 'accepted'; verificationId: string | null; digest: string | null;
   submittedVerificationId: string | null; submittedDigest: string | null;
+  executionId: string | null; executionRun: string | null;
 };
 type VerificationRow = {
   id: string; signalId: string; taskId: string; revision: number; suiteId: string;
@@ -49,7 +50,9 @@ export function improvementEvidenceSource(db: D1Database, userId: string) {
         e.delivery_id AS deliveryId, e.revision, e.created_at AS createdAt, e.kind AS status,
         json_extract(e.payload_json, ?) AS verificationId, json_extract(e.payload_json, ?) AS digest,
         json_extract(d.payload_json, '$.report.verification.requestId') AS submittedVerificationId,
-        json_extract(d.payload_json, '$.report.verification.candidateSha256') AS submittedDigest
+        json_extract(d.payload_json, '$.report.verification.candidateSha256') AS submittedDigest,
+        json_extract(d.payload_json, '$.report.executionId') AS executionId,
+        json_extract(d.payload_json, '$.report.run') AS executionRun
         ${eventOwnership}
         JOIN improvement_delivery_events d ON d.id=e.delivery_id AND d.kind='submitted'
           AND d.task_id=e.task_id AND d.signal_id=e.signal_id AND d.author_user_id=e.author_user_id

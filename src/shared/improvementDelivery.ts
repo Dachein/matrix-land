@@ -7,13 +7,17 @@ const url = text(2000).refine(value => {
   try { const parsed = new URL(value); return parsed.protocol === 'https:' && !parsed.username && !parsed.password; }
   catch { return false; }
 });
+export const deliveryRunReferenceSchema = z.object({ mateId: coordinate, taskId: coordinate, runId: coordinate }).strict();
 export const deliveryReportSchema = z.object({
   summary: text(4000),
   checks: z.array(z.object({ criterion: text(500), outcome: z.enum(['passed','failed','not_run']), evidence: text(1500) }).strict()).min(1).max(12),
   artifacts: z.array(z.object({ label: text(160), url, revision: text(128).optional() }).strict()).max(10),
-  run: z.object({ mateId: coordinate, taskId: coordinate, runId: coordinate }).strict().optional(),
+  run: deliveryRunReferenceSchema.optional(),
+  executionId: z.string().uuid().optional(),
   verification: z.object({requestId:z.string().uuid(),candidateSha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict().optional()
-}).strict().refine(value => new Set(value.checks.map(check => check.criterion)).size === value.checks.length);
+}).strict()
+  .refine(value => !value.executionId || !!value.run)
+  .refine(value => new Set(value.checks.map(check => check.criterion)).size === value.checks.length);
 export const deliveryInputSchema = z.object({ baseRevision: z.number().int().min(0).max(999999), report: deliveryReportSchema }).strict();
 export const deliveryReviewSchema = z.object({
   baseRevision: z.number().int().min(1).max(999999),

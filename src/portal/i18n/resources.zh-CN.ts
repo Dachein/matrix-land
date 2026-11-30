@@ -283,6 +283,7 @@ export const zhCN = {
   "map.relation.has_acceptance": "有人工验收",
   "map.relation.accepts_delivery": "通过此交付",
   "map.relation.uses_acceptance": "关联此次验收",
+  "map.relation.uses_run": "引用此次 Agent 运行",
   "map.relation.checks_candidate": "引用候选验证结果",
   "map.relation.has_verification": "有候选验证结果",
   "map.relation.recurs_after": "此观察后报告复发",

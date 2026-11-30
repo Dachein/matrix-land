@@ -12,7 +12,11 @@ import {improvementExecutionInputSchema,type ImprovementAgent,type ImprovementEx
 import {defaultTaskExecutionLimits,type TaskExecutionLimits} from '../../../../src/shared/taskExecution';
 import type {DeliveryReport} from '../../../../src/shared/improvementDelivery';
 
-export type SuggestedExecutionRun=NonNullable<DeliveryReport['run']>;
+export type SuggestedExecutionRun={
+  executionId:string;
+  run:NonNullable<DeliveryReport['run']>;
+  summary?:string;
+};
 const ranges:Record<keyof TaskExecutionLimits,[number,number]>={maxModelRequests:[1,12],maxToolCalls:[0,40],maxOutputTokens:[128,4000],timeoutSeconds:[10,180],queueTimeoutSeconds:[30,3600]};
 export function ImprovementExecutions({signalId,readOnly,onUseRun}:{signalId:string;readOnly:boolean;onUseRun(run:SuggestedExecutionRun):void}) {
   const {t,locale}=useExecutionI18n(),enabled=useWorkspaceModules().includes('mate');
@@ -61,7 +65,8 @@ export function ImprovementExecutions({signalId,readOnly,onUseRun}:{signalId:str
             {!!task.conclusion.failures.length&&<><h4>{t('failures')}</h4><ul>{task.conclusion.failures.map((failure,i)=><li key={i}><code>{failure.code}</code></li>)}</ul></>}
             {!!task.conclusion.pendingApprovals.length&&<p>{t('approvals')}: {task.conclusion.pendingApprovals.length}</p>}
           </>}
-          {task.activeRunId&&task.status==='completed'&&!readOnly&&!view.readOnly&&<Button disabled={busy||loading} onClick={()=>{onUseRun({mateId:task.mateId,taskId:task.id,runId:task.activeRunId!});setAttached(true);}}>{t('attach')}</Button>}
+          {selected.settled&&task.activeRunId&&task.status==='completed'&&!readOnly&&!view.readOnly&&<Button disabled={busy||loading} onClick={()=>{onUseRun({executionId:selected.id,
+            run:{mateId:task.mateId,taskId:task.id,runId:task.activeRunId!},summary:task.conclusion?.summary});setAttached(true);}}>{t('attach')}</Button>}
           {attached&&<FeedbackNotice tone="info">{t('attached')}</FeedbackNotice>}
         </>}
         {!selected.settled&&(!task||task.status==='queued')&&<><p>{t('cancelHelp')}</p><div className="improvements-actions">

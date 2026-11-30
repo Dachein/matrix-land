@@ -8,6 +8,8 @@ import {dispatchImprovementRoutes} from './routes.ts';
 import {HttpError} from '../http.ts';
 import {createImprovementVerificationApi} from './verification.ts';
 import {executeVerificationRequest} from '../../../workers/mcp/src/verification/requests.ts';
+import {createDataMapApi} from '../dataMap/service.ts';
+import {objectRef} from '../../../src/shared/dataMap.ts';
 const report=()=>({summary:'Fix Studio ownership routing',checks:[{criterion:'Empty inbox loads without error',outcome:'passed',evidence:'Real dispatcher, signed proxy, Apps Worker and SQLite regression passes.'}],artifacts:[{label:'Fix PR',url:'https://github.com/Dachein/matrix-land/pull/9',revision:'4f425f056052319b73ea22bdffa5385e494cbe10'}]});
 async function fixture(t){
  const db=new TestD1('schemas/core/0004_improvements.sql'),sql=db.database;t.after(()=>sql.close());
@@ -68,6 +70,52 @@ test('Runtime references are verified on submit/read/accept and revoked snapshot
  f.setSource(new HttpError(403,'revoked'));view=await f.api.read(f.ctx(),f.signal.id);assert.equal(view.delivery.runAvailable,false);assert.equal(view.delivery.run,null);await assert.rejects(()=>f.review('accepted',1,first.eventId),{status:403});
  f.setSource({id:'run-one',taskId:'task-one',status:'failed'});await assert.rejects(()=>f.review('accepted',1,first.eventId),{status:409});f.setSource({id:'different',taskId:'task-one',status:'completed'});await assert.rejects(()=>f.review('accepted',1,first.eventId),{status:502});
  f.setSource({id:'run-one',taskId:'task-one',status:'completed'});await f.review('accepted',1,first.eventId);const saved=f.sql.prepare("SELECT payload_json FROM improvement_delivery_events WHERE kind='accepted'").get();assert.equal(JSON.parse(saved.payload_json).verifiedRun.status,'completed');
+});
+test('an execution-backed delivery is bound to the completed run, current access, and pinned release', async t=>{
+ const f=await fixture(t);
+ f.sql.exec(readFileSync('schemas/core/0009_improvement_executions.sql','utf8'));
+ const task=(await f.base.detail(f.ctx(),f.signal.id)).task;
+ const executionId=crypto.randomUUID(),run={mateId:'mate-one',taskId:'task-one',runId:'run-one'},releaseId='release-one';
+ const now=new Date().toISOString();
+ f.sql.prepare(`INSERT INTO improvement_execution_requests
+   (id,signal_id,task_id,author_user_id,attempt,mate_id,release_id,input_json,instruction,request_key,created_at)
+   VALUES(?,?,?,'alice',1,?,?,'{}','Authorized execution','approved-execution',?)`)
+   .run(executionId,f.signal.id,task.id,run.mateId,releaseId,now);
+ f.sql.prepare('INSERT INTO improvement_execution_dispatch(execution_id,runtime_task_id,updated_at) VALUES(?,?,?)')
+   .run(executionId,run.taskId,now);
+ const delivery={...report(),executionId,run};
+ await assert.rejects(()=>f.submit(0,delivery),{status:409,message:'delivery_execution_changed'});
+ f.sql.prepare("UPDATE improvement_execution_dispatch SET terminal_status='completed',settled_at=? WHERE execution_id=?").run(now,executionId);
+ f.sql.prepare("INSERT INTO improvement_execution_events VALUES(?,?,'settled',?,?)").run(
+   crypto.randomUUID(),executionId,JSON.stringify({status:'completed',taskId:run.taskId,runId:run.runId}),now);
+ await assert.rejects(()=>f.submit(0,{...delivery,run:undefined}),{status:400});
+ await assert.rejects(()=>f.submit(0,{...delivery,run:{...run,runId:'another-run'}}),{status:409,message:'delivery_execution_changed'});
+ const another=(await f.base.create(f.ctx({title:'Another report',description:'Unrelated'}))).signal;
+ await f.base.propose(f.ctx({objective:'Different objective',acceptanceCriteria:'Different test'}),another.id);
+ await assert.rejects(()=>f.api.submit(f.ctx({baseRevision:0,report:delivery}),another.id),{status:409,message:'delivery_execution_changed'});
+ const actualRun={id:run.runId,taskId:run.taskId,status:'completed',releaseId};
+ f.setSource({...actualRun,releaseId:'wrong-release'});
+ await assert.rejects(()=>f.submit(0,delivery),{status:409,message:'delivery_execution_changed'});
+ f.setSource(actualRun);
+ const key='linked-delivery', first=await f.submit(0,delivery,{key});
+ assert.deepEqual((await f.api.read(f.ctx(),f.signal.id)).delivery.run,actualRun);
+ const source=objectRef({kind:'improvement_delivery',id:first.eventId});
+ const target=objectRef({kind:'run',id:run.runId,parentId:run.taskId,agentId:run.mateId});
+ const map=createDataMapApi({resolveCurrentUser:f.deps.resolveCurrentUser,allowImprovementEvidence:true,run:f.deps.readRun,
+   apps:async()=>{assert.fail('Run lookup must not use Apps');}});
+ assert.deepEqual((await map.detail(f.ctx(),source)).edges.find(edge=>edge.kind==='uses_run'),{from:source,to:target,kind:'uses_run'});
+ await assert.rejects(()=>map.detail(f.ctx(undefined,{user:'bob'}),source),{status:404});
+ f.setSource(new HttpError(404,'revoked'));
+ assert(!(await map.detail(f.ctx(),source)).edges.some(edge=>edge.kind==='uses_run'));
+ assert.equal((await f.api.read(f.ctx(),f.signal.id)).delivery.runAvailable,false);
+ assert.equal((await f.submit(0,delivery,{key})).eventId,first.eventId);
+ await assert.rejects(()=>f.review('accepted',1,first.eventId),{status:404});
+ f.setSource({...actualRun,releaseId:'wrong-release'});
+ assert.equal((await map.detail(f.ctx(),source)).incomplete,true);
+ f.setSource(actualRun);
+ const accepted=await f.review('accepted',1,first.eventId);
+ const acceptanceRef=objectRef({kind:'improvement_acceptance',id:accepted.eventId});
+ assert((await map.detail(f.ctx(),acceptanceRef)).edges.some(edge=>edge.kind==='accepts_delivery'&&edge.to===source));
 });
 test('merged reports retain history but cannot receive deliveries or new decisions',async t=>{
  const f=await fixture(t);const first=await f.submit();const target=(await f.base.create(f.ctx({title:'Main report',description:'Same issue'}))).signal;

@@ -8,7 +8,7 @@ export const objectKinds = ['app','agent','app_version','agent_version','feedbac
 export type ObjectKind = typeof objectKinds[number];
 export type ObjectRef = { kind: ObjectKind; id: string; parentId?: string; agentId?: string };
 export type MapObject = { ref: string; kind: ObjectKind; title: string; status: string; source: 'core'|'apps'|'runtime'|'knowledge'; observedAt: string };
-export type MapEdge = { from: string; to: string; kind: 'proposes'|'version_of'|'reports_on'|'merged_into'|'executed_by'|'uses_version'|'sourced_from'|'current_version'|'references_model'|'has_observation'|'observes_release'|'contains'|'has_delivery'|'has_acceptance'|'accepts_delivery'|'uses_acceptance'|'checks_candidate'|'has_verification'|'recurs_after' };
+export type MapEdge = { from: string; to: string; kind: 'proposes'|'version_of'|'reports_on'|'merged_into'|'executed_by'|'uses_version'|'sourced_from'|'current_version'|'references_model'|'has_observation'|'observes_release'|'contains'|'has_delivery'|'has_acceptance'|'accepts_delivery'|'uses_acceptance'|'checks_candidate'|'has_verification'|'recurs_after'|'uses_run' };
 export type MapDetail = {
   schemaVersion: 1; object: MapObject; neighbors: MapObject[]; edges: MapEdge[]; incomplete: boolean;
   improvementEvidence?: { signalId: string; deliveryId: string }
@@ -50,6 +50,7 @@ export const dataMapSchema = {
     {kind:'has_observation',from:['feedback','task'],to:['release_observation']},
     {kind:'observes_release',from:['release_observation'],to:['app_version']},
     {kind:'has_delivery',from:['task'],to:['improvement_delivery']},
+    {kind:'uses_run',from:['improvement_delivery'],to:['run']},
     {kind:'has_acceptance',from:['task'],to:['improvement_acceptance']},
     {kind:'accepts_delivery',from:['improvement_acceptance'],to:['improvement_delivery']},
     {kind:'uses_acceptance',from:['release_observation'],to:['improvement_acceptance']},

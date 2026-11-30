@@ -92,6 +92,7 @@ const PortalAdminGateway = lazy(() => import("./routes/PortalAdminGateway").then
 const PortalAdminUsers = lazy(() => import("./routes/PortalAdminUsers").then((module) => ({ default: module.PortalAdminUsers })));
 const PortalAdminKnowledge = lazy(() => import("./routes/PortalAdminKnowledge").then((module) => ({ default: module.PortalAdminKnowledge })));
 const PortalAdminMcpConnections = lazy(() => import("./routes/PortalAdminMcpConnections").then((module) => ({ default: module.PortalAdminMcpConnections })));
+const PortalDataMap = lazy(() => import("./routes/PortalDataMap").then(module => ({ default: module.PortalDataMap })));
 const PortalImprovements = lazy(() => import("./routes/PortalImprovements").then(module => ({ default: module.PortalImprovements })));
 const PortalInstallation = lazy(() => import("./routes/PortalInstallation").then((module) => ({ default: module.PortalInstallation })));
 const PortalAdminLoginPolicy = lazy(() => import("./routes/PortalAdminLoginPolicy").then((module) => ({ default: module.PortalAdminLoginPolicy })));
@@ -246,6 +247,7 @@ export function PortalApp() {
       return;
     }
 
+    if (target === "data-map") { navigate({ page: "data-map" }); return; }
     if (target === "improvements") { navigate({ page: "improvements" }); return; }
 
     if (target === "catalog") {
@@ -632,6 +634,7 @@ export function PortalApp() {
       );
     }
 
+    if (route.page === "data-map") return <PortalRouteSuspense><PortalDataMap /></PortalRouteSuspense>;
     if (route.page === "improvements") return <PortalRouteSuspense><PortalImprovements /></PortalRouteSuspense>;
 
     if (route.page === "studio") {

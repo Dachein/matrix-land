@@ -58,6 +58,10 @@ node packages/installer/src/cli.mjs claim-token <实例标识>
 
 最后一个命令会显示一次性认领凭据，请只在受控终端使用。计划 ID 绑定配置、版本与源码指纹，源码修改后必须重新审阅计划。`$schema` 是配置版本标识，不依赖在线下载该地址。
 
+工作台上传后，安装器先核对 Cloudflare 生产部署，再检查正式域名上的发布标识与健康响应。新部署或标识尚未生效时，核验最多等待 75 秒并显示当前等待原因。写入发布凭据前会重新核对生产部署。通过后，命令行结果和 Summary 中会显示已核验的部署 ID。 [Cloudflare Pages 项目接口](https://developers.cloudflare.com/api/resources/pages/subresources/projects/methods/get/)
+
+如果结果为 `portal_release_visibility_timeout`，保留原计划与安装目录。在图形安装器中选择继续核验，或重新执行同一个 `setup:apply` 命令与计划 ID。已完成的上传和备份会被跳过。出现 `portal_release_deployment_mismatch` 时，先核对 Cloudflare 当前生产部署是否仍是原计划的发布。真实登录和业务验收在部署核验后单独完成。
+
 ## LiteLLM
 
 已有服务：提供 HTTPS 根地址、Team ID、允许模型、月预算、管理/配置 Key 和运行 Key。安装器检查数据库就绪状态、Team 与运行 Key 的范围。若服务版本或许可不允许所需管理能力，流程会失败，不会悄悄把管理 Key 当作用户 Key。

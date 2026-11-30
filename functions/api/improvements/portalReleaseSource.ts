@@ -1,4 +1,4 @@
-import {portalReleaseEvidenceSchema, portalReleaseMarkerPath, portalReleaseMarkerSchema} from '../../../src/shared/portalRelease.ts';
+import {parsePortalReleaseMarkerBody, portalReleaseEvidenceSchema, portalReleaseMarkerPath} from '../../../src/shared/portalRelease.ts';
 import type {PagesContext} from '../env.ts';
 import {HttpError, requireDb} from '../http.ts';
 
@@ -18,26 +18,10 @@ export async function readPortalReleaseMarker(response: Response) {
     await response.body?.cancel().catch(() => undefined);
     throw new HttpError(404, 'portal_release_not_found');
   }
-  const reader = response.body?.getReader();
-  if (!reader) throw new HttpError(502, 'portal_release_marker_invalid');
   try {
-    const decoder = new TextDecoder('utf-8', {fatal:true});
-    let text = '', size = 0;
-    while (true) {
-      const result = await reader.read();
-      if (result.done) break;
-      size += result.value.length;
-      if (size > 1024) {
-        await reader.cancel();
-        throw new Error('marker_too_large');
-      }
-      text += decoder.decode(result.value, {stream:true});
-    }
-    return portalReleaseMarkerSchema.parse(JSON.parse(text + decoder.decode()));
+    return await parsePortalReleaseMarkerBody(response.body);
   } catch {
     throw new HttpError(502, 'portal_release_marker_invalid');
-  } finally {
-    reader.releaseLock();
   }
 }
 

@@ -13,7 +13,7 @@ try{
   if(!args[0])throw new Error('Usage: setup:plan -- installation.json [plan.json]; upgrade -- installation.json [upgrade-plan.json]');
   const plan=await buildPlan(JSON.parse(await readFile(resolve(args[0]),'utf8')),root,{upgrade:action==='upgrade'});const output=resolve(args[1]??`${action}-plan.json`);await atomicJson(output,plan);process.stdout.write(`Plan ${plan.id}\n${plan.steps.map(x=>`${x.id}: ${x.action}`).join('\n')}\nSaved ${output}\nReview, then: npm run setup:apply -- ${output} ${plan.id}\n`);
  }else if(action==='apply'){
-  if(!args[0]||!args[1])throw new Error('Usage: setup:apply -- reviewed-plan.json <exact-plan-id>');const plan=JSON.parse(await readFile(resolve(args[0]),'utf8'));if(args[1]!==plan.id)throw new Error('plan_id_mismatch');const result=await applyPlan(plan,root,{onProgress:x=>process.stdout.write(`${x.step}: ${x.status}\n`)});process.stdout.write(JSON.stringify(result,null,2)+'\n');
+  if(!args[0]||!args[1])throw new Error('Usage: setup:apply -- reviewed-plan.json <exact-plan-id>');const plan=JSON.parse(await readFile(resolve(args[0]),'utf8'));if(args[1]!==plan.id)throw new Error('plan_id_mismatch');const result=await applyPlan(plan,root,{onProgress:x=>process.stdout.write(`${x.step}: ${x.status}${x.attempt?` (attempt ${x.attempt}${x.reason?`, ${x.reason}`:''})`:''}\n`)});process.stdout.write(JSON.stringify(result,null,2)+'\n');
  }else if(action==='status'){
   if(!/^[a-z][a-z0-9-]{2,23}$/.test(args[0]??''))throw new Error('Usage: status <installation-id>');const state=await readJson(resolve(root,'.workspace',args[0],'state.json'),null);process.stdout.write(JSON.stringify(state,null,2)+'\n');
  }else if(action==='claim-token'){

@@ -67,7 +67,17 @@ form.addEventListener('submit',async event=>{event.preventDefault();$('error').h
 });
 $('edit').onclick=()=>{$('review').hidden=true;form.hidden=false;};
 $('apply').onclick=async()=>{try{$('error').hidden=true;await api('apply',{planId:plan.id});$('summary').hidden=true;$('review').hidden=true;$('execution').hidden=false;document.querySelectorAll('aside li').forEach((x,i)=>x.classList.toggle('active',i===2));poll();}catch(e){error(e.message);}};
-async function poll(){try{const state=await api('status',{});$('progress').textContent=state.progress.map(x=>`${x.status==='succeeded'?'✓':x.status==='failed'?'!':'…'} ${x.step}`).join('\n');if(state.running)return setTimeout(poll,1800);showSummary(state);}catch(e){error(e.message);}}
+function progressLine(event){
+ const {step,status,reason,attempt}=event;
+ if(step==='verify'&&status==='retrying'){
+  const english=plan.config.brand.defaultLocale==='en';
+  const reasons=english?{canonical_pending:'Waiting for the production deployment',marker_pending:'Waiting for the release marker on the workspace domain',portal_health_pending:'Waiting for the new Portal health response'}:
+   {canonical_pending:'等待生产部署生效',marker_pending:'等待工作区域名返回新发布标识',portal_health_pending:'等待新版工作台健康检查通过'};
+  return `… ${reasons[reason]??step} (${attempt})`;
+ }
+ return `${status==='succeeded'?'✓':status==='failed'?'!':'…'} ${step}`;
+}
+async function poll(){try{const state=await api('status',{});$('progress').textContent=state.progress.map(progressLine).join('\n');if(state.running)return setTimeout(poll,1800);showSummary(state);}catch(e){error(e.message);}}
 $('retry').onclick=()=>showReview();
 $('downloadBackup').onclick=async()=>{try{
  const backup=await api('backup',{installationId:plan.installationId}),blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');
@@ -82,10 +92,16 @@ $('summaryEdit').onclick=()=>{
 function showSummary(state){
  form.hidden=true;$('review').hidden=true;$('execution').hidden=true;$('summary').hidden=false;
  document.querySelectorAll('aside li').forEach((x,i)=>x.classList.toggle('active',i===3));
- $('summaryStatus').textContent=state.result?.ok?'部署已完成，真实登录和业务功能仍待验收。':`安装尚未完成：${state.result?.error??'请检查运行记录'}。修复后可继续安装。`;
  const summary=state.summary,c=plan.config;
+ const verificationPending=state.result?.error==='portal_release_visibility_timeout',english=c.brand.defaultLocale==='en';
+ $('summaryStatus').textContent=verificationPending
+  ? (english?'The Portal upload finished. Continue with the same plan to check the release again.':'工作台已上传，发布核验仍在等待。使用原计划可继续核验。')
+  : state.result?.ok?'部署已完成，真实登录和业务功能仍待验收。':`安装尚未完成：${state.result?.error??'请检查运行记录'}。修复后可继续安装。`;
+ $('retry').textContent=verificationPending?(english?'Review plan and retry verification':'查看原计划并继续核验'):'返回安装计划';
+ const portalRelease=state.result?.portalRelease??summary?.portalRelease;
+ const releaseDetails=portalRelease?[[english?'Verified Portal deployment':'已核验的工作台部署',portalRelease.deploymentId]]:[];
  $('summaryDetails').replaceChildren();
- for(const [label,value]of [['登录范围',c.identity.allowedEmails?.join(' · ')??c.identity.allowedEmailDomains.join(' · ')],['工作区',c.brand.name],['默认语言',c.brand.defaultLocale==='en'?'English':'中文'],['访问入口',`https://${c.domains.portalHostname}`],['实例',plan.installationId],['版本',plan.release],['管理员',c.identity.ownerEmail],['模块',c.modules.join(' · ')||'基础工作区'],['令牌方式',c.cloudflare.runtimeTokenRef?(c.cloudflare.runtimeTokenRef===c.cloudflare.apiTokenRef?'历史配置：共用，编辑时请分开':'平台运维 / 用户资源执行分开'):'仅平台运维令牌']]){
+ for(const [label,value]of [['登录范围',c.identity.allowedEmails?.join(' · ')??c.identity.allowedEmailDomains.join(' · ')],['工作区',c.brand.name],['默认语言',c.brand.defaultLocale==='en'?'English':'中文'],['访问入口',`https://${c.domains.portalHostname}`],['实例',plan.installationId],['版本',plan.release],...releaseDetails,['管理员',c.identity.ownerEmail],['模块',c.modules.join(' · ')||'基础工作区'],['令牌方式',c.cloudflare.runtimeTokenRef?(c.cloudflare.runtimeTokenRef===c.cloudflare.apiTokenRef?'历史配置：共用，编辑时请分开':'平台运维 / 用户资源执行分开'):'仅平台运维令牌']]){
   const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=label;detail.textContent=value;$('summaryDetails').append(term,detail);
  }
  $('summarySaved').textContent=summary?.backupDirectory?`Summary 已自动保存至 ${summary.backupDirectory}/summary.json。`:'当前安装服务尚未保存 Summary，请更新并重启本机安装器后继续。';

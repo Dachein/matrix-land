@@ -10,6 +10,7 @@
 .data-map-reference { display: grid; gap: 12px; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--portal-line); }
 .data-map-layout > aside { min-width: 0; }
 .data-map-detail { min-width: 0; padding-inline-start: 24px; border-inline-start: 1px solid var(--portal-line); }
+.data-map-detail > h2:focus-visible { outline: none; box-shadow: none; text-decoration: underline; text-decoration-color: var(--portal-focus-ring); }
 .data-map-detail dt { color: var(--portal-muted); margin-top: 16px; }
 .data-map-detail dd { margin: 8px 0; }
 .data-map-graph {
@@ -48,6 +49,7 @@
   background: var(--portal-paper);
 }
 @media (max-width: 860px) { .portal-data-map { padding: 20px 16px; } }
+@media (max-width: 760px) { .data-map-detail { scroll-margin-block-start: 84px; } }
 @container (max-width: 740px) {
   .data-map-layout { grid-template-columns: minmax(0, 1fr); }
   .data-map-detail { padding-inline-start: 0; padding-top: 24px; border-inline-start: 0; border-top: 1px solid var(--portal-line); }

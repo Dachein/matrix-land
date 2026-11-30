@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Button } from '../../../../src/portal/components/Button';
+import { Button, ButtonLink } from '../../../../src/portal/components/Button';
 import { FeedbackNotice } from '../../../../src/portal/components/FeedbackNotice';
 import { FormField, SelectInput, TextArea } from '../../../../src/portal/components/FormField';
 import { useDeliveryI18n } from '../../../../src/portal/i18n/useDeliveryI18n';
 import { ImprovementError } from '../../../../src/portal/improvements/api';
 import type { AppReleaseEvidence, ReleaseObservationInput, ReleaseObservationView } from '../../../../src/shared/improvementRelease';
+import { objectRef } from '../../../../src/shared/dataMap';
+import { portalRoutePath } from '../routing/portalRoutes';
 
 type Preview = { acceptanceId: string; release: AppReleaseEvidence };
 
@@ -115,6 +117,7 @@ export function ImprovementReleaseObservations({signalId, deliveryRevision, disa
           {entry.release.artifactSha256 && <code>{entry.release.artifactSha256}</code>}
           {index===0 && view.latestReleaseStatus && <p>{t(view.latestReleaseStatus==='published'?'releasePublished':'releaseSuperseded')}</p>}
           <p className="improvement-copy">{entry.evidence}</p>
+          <ButtonLink size="compact" href={portalRoutePath({page: 'data-map', ref: objectRef({kind: 'release_observation', id: entry.id})})}>{t('releaseMap')}</ButtonLink>
         </li>
       )}</ol>}
       {view.nextBefore && <Button size="compact" disabled={unavailable} onClick={() => setBefore(view.nextBefore!)}>{t('more')}</Button>}

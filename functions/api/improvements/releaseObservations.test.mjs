@@ -9,6 +9,12 @@ import { createImprovementReleaseObservationsApi } from './releaseObservations.t
 import { readAppReleaseEvidence } from './releaseSource.ts';
 import { dispatchImprovementRoutes } from './routes.ts';
 import { HttpError } from '../http.ts';
+import { createDataMapApi } from '../dataMap/service.ts';
+import { readMapApps } from '../dataMap/api.ts';
+import { dispatchDataMapRoutes } from '../dataMap/routes.ts';
+import { objectRef } from '../../../src/shared/dataMap.ts';
+import { signAppsToken } from '../appsProxy/tokenSigner.ts';
+import { callPublicMcpTool } from '../../../workers/mcp/src/tools.ts';
 
 const bundle = await build({entryPoints:['workers/apps/src/worker.ts'],bundle:true,write:false,format:'esm',platform:'neutral',logLevel:'silent'});
 const {handleAppsWorkerRequest} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
@@ -20,7 +26,7 @@ async function fixture(t) {
   const core=new TestD1('schemas/core/0004_improvements.sql'), apps=new TestD1('schemas/apps/0001_initial.sql');
   t.after(()=>{core.database.close();apps.database.close();});
   core.database.exec("PRAGMA foreign_keys=ON;CREATE TABLE users(id TEXT PRIMARY KEY,status TEXT NOT NULL DEFAULT 'active');INSERT INTO users(id) VALUES('alice'),('bob');");
-  for(const file of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql','0016_improvement_release_observations.sql']){
+  for(const file of ['0005_improvement_sources.sql','0006_improvement_intake_merges.sql','0008_improvement_deliveries.sql','0012_improvement_verifications.sql','0016_improvement_release_observations.sql','0017_release_observation_map_index.sql']){
     core.database.exec(readFileSync('schemas/core/'+file,'utf8'));
   }
   for(const appId of ['studio','other']){
@@ -41,6 +47,11 @@ async function fixture(t) {
   const improvements=createImprovementsApi({resolveCurrentUser});
   const deliveries=createImprovementDeliveriesApi({resolveCurrentUser});
   const api=createImprovementReleaseObservationsApi({resolveCurrentUser,readRelease:readAppReleaseEvidence});
+  const dataMapApi=createDataMapApi({resolveCurrentUser,
+    apps:(context,path)=>readMapApps(context,path,fetch,{resolveCurrentUser,signAppsToken}),
+    readRelease:readAppReleaseEvidence,
+    run:async()=>{throw new Error('unexpected runtime read');}
+  });
   const ctx=(input,{key=crypto.randomUUID(),user='alice',query='',headers={}}={})=>({
     env,user,request:new Request('https://portal.test/api/improvements'+query,{method:input?'POST':'GET',headers:{'content-type':'application/json','idempotency-key':key,...headers},...(input?{body:JSON.stringify(input)}:{})})
   });
@@ -58,8 +69,89 @@ async function fixture(t) {
     return handleAppsWorkerRequest(request,env,{waitUntil(){}});
   });
   const payload=acceptanceId=>({acceptanceId,deploymentId:'dp-live',outcome:'improved',evidence:'Empty inbox opened twice after the release.'});
-  return {core,apps,env,api,ctx,signal,reads,reviews,payload,submitted,beforeRead:callback=>{beforeRead=callback}};
+  return {core,apps,env,api,dataMapApi,resolveCurrentUser,ctx,signal,reads,reviews,payload,submitted,beforeRead:callback=>{beforeRead=callback}};
 }
+
+test('the map traces accepted feedback and the task in both directions to the exact released deployment',async t=>{
+  const f=await fixture(t),acceptance=await f.reviews('accepted',1);
+  const receipt=await f.api.submit(f.ctx(f.payload(acceptance.eventId)),f.signal.id);
+  const observation=objectRef({kind:'release_observation',id:receipt.id});
+  const feedback=objectRef({kind:'feedback',id:f.signal.id});
+  const release=objectRef({kind:'app_version',parentId:'studio',id:'dp-live'});
+  const replacement=objectRef({kind:'app_version',parentId:'studio',id:'dp-preview'});
+  f.apps.database.exec("UPDATE apps_deployments SET status='superseded' WHERE id='dp-live'; UPDATE apps_deployments SET status='published' WHERE id='dp-preview'");
+  const detail=async (ref,user='alice')=>{
+    const requestContext=f.ctx(undefined,{user,query:'?'+new URLSearchParams({ref})});
+    const response=await dispatchDataMapRoutes(requestContext,f,'data-map/object');
+    assert.equal(response.headers.get('cache-control'),'private, no-store');
+    return response.json();
+  };
+  const record=await detail(observation);
+  const task=record.neighbors.find(item=>item.kind==='task').ref;
+  const observationEdge={from:observation,to:release,kind:'observes_release'};
+  assert.deepEqual(record.edges,[{from:feedback,to:observation,kind:'has_observation'},{from:task,to:observation,kind:'has_observation'},observationEdge]);
+  assert.deepEqual(Object.keys(record.object).sort(),['kind','observedAt','ref','source','status','title']);
+  assert.equal(record.object.status,'improved');
+  assert.equal(record.object.title,'1.2.0');
+  assert.equal(record.neighbors.find(item=>item.ref===release).status,'superseded');
+  assert.equal((await detail(feedback)).edges.some(edge=>edge.to===observation),true);
+  assert.equal((await detail(task)).edges.some(edge=>edge.to===observation),true);
+  assert.deepEqual((await detail(release)).edges.find(edge=>edge.kind==='observes_release'),observationEdge);
+  assert.equal((await detail(replacement)).neighbors.some(node=>node.kind==='release_observation'),false);
+  assert.doesNotMatch(JSON.stringify(record),/Empty inbox opened|never-return|release_notes|artifactSha256|private\//);
+
+  const calls=f.reads.length;
+  await assert.rejects(detail(observation,'bob'),{status:404});
+  assert.equal(f.reads.length,calls);
+  f.apps.database.exec("UPDATE apps_apps SET owner_user_id='bob' WHERE id='studio'");
+  assert.equal((await detail(feedback)).neighbors.some(node=>node.kind==='release_observation'),false);
+  assert.equal((await detail(release,'bob')).neighbors.some(node=>node.kind==='release_observation'),false);
+  await assert.rejects(detail(observation),{status:404});
+});
+
+test('the map limits release relationships, deduplicates live permission checks and fails closed on a digest change',async t=>{
+  const f=await fixture(t),acceptance=await f.reviews('accepted',1);
+  for(let i=0;i<6;i++)await f.api.submit(f.ctx(f.payload(acceptance.eventId)),f.signal.id);
+  const ref=objectRef({kind:'feedback',id:f.signal.id});
+  f.reads.length=0;
+  let detail=await f.dataMapApi.detail(f.ctx(),ref);
+  assert.equal(detail.neighbors.filter(node=>node.kind==='release_observation').length,5);
+  assert.equal(detail.incomplete,true);
+  assert.equal(f.reads.filter(request=>new URL(request.url).pathname==='/release-evidence/studio/dp-live').length,1);
+  const id=detail.neighbors.find(node=>node.kind==='release_observation').ref;
+  f.apps.database.prepare('UPDATE apps_app_source_versions SET artifact_sha256=?').run('b'.repeat(64));
+  detail=await f.dataMapApi.detail(f.ctx(),ref);
+  assert.equal(detail.neighbors.some(node=>node.kind==='release_observation'),false);
+  assert.equal(detail.incomplete,true);
+  await assert.rejects(f.dataMapApi.detail(f.ctx(),id),{status:502});
+  f.env.WORKSPACE_MODULES_JSON='[]';
+  f.reads.length=0;
+  await assert.rejects(f.dataMapApi.detail(f.ctx(),id),{status:404});
+  assert.equal((await f.dataMapApi.detail(f.ctx(),ref)).neighbors.some(node=>node.kind==='release_observation'),false);
+  assert.equal(f.reads.length,0);
+});
+
+test('MCP observation references and edges require both scopes and remain author-private',async t=>{
+  const f=await fixture(t),acceptance=await f.reviews('accepted',1);
+  const receipt=await f.api.submit(f.ctx(f.payload(acceptance.eventId)),f.signal.id);
+  const observation=objectRef({kind:'release_observation',id:receipt.id});
+  const feedback=objectRef({kind:'feedback',id:f.signal.id});
+  const mapScope='workspace:data-map:read', improvementScope='workspace:improvements:read';
+  const get=(ref,scopes,user='alice')=>callPublicMcpTool('data_map_read',{action:'get',ref},f.env,{sub:user,email:user+'@test.invalid',scopes});
+  const start=f.reads.length;
+  await assert.rejects(get(observation,[improvementScope]),{status:403});
+  await assert.rejects(get(observation,[mapScope]),{status:403});
+  assert.equal(f.reads.length,start);
+  assert.equal((await get(feedback,[mapScope])).neighbors.some(n=>n.ref===observation),false);
+  const scopes=[mapScope,improvementScope];
+  assert.equal((await get(feedback,scopes)).neighbors.some(n=>n.ref===observation),true);
+  const result=await get(observation,scopes);
+  assert.equal(result.object.status,'improved');
+  assert.doesNotMatch(JSON.stringify(result),/Empty inbox opened/);
+  await assert.rejects(get(observation,scopes,'bob'),{status:404});
+  f.apps.database.exec("UPDATE apps_apps SET owner_user_id='bob' WHERE id='studio'");
+  await assert.rejects(get(observation,scopes),{status:404});
+});
 
 test('a private observation links a human decision to the app release and retains its version after supersession',async t=>{
   const f=await fixture(t), path='improvements/'+f.signal.id+'/release-observations',services={improvementReleaseObservationsApi:f.api};

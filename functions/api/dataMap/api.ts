@@ -4,6 +4,7 @@ import {HttpError} from '../http.ts';
 import {appsOrgContext} from '../appsProxy/context.ts';
 import {signAppsToken} from '../appsProxy/tokenSigner.ts';
 import {createMateRuntimeServices} from '../mateRuntime/api.ts';
+import {readAppReleaseEvidence} from '../improvements/releaseSource.ts';
 import type {PagesContext} from '../env.ts';
 import type {PortalCatalog} from '../../../src/shared/types.ts';
 export type MapSourceUser=Pick<PortalCatalog['currentUser'],'id'|'name'|'email'|'team'|'role'|'departmentId'|'departmentPath'>;
@@ -30,5 +31,5 @@ export async function readMapApps(context:PagesContext,path:string,fetchImpl:typ
 }
 export function createDataMapServices(){
  const {matePreviewSessionApi}=createMateRuntimeServices();
- return{dataMapApi:createDataMapApi({resolveCurrentUser,apps:readMapApps,run:(context,ref)=>matePreviewSessionApi.readFeedbackRun(context,ref)})};
+ return{dataMapApi:createDataMapApi({resolveCurrentUser,apps:readMapApps,run:(context,ref)=>matePreviewSessionApi.readFeedbackRun(context,ref),readRelease:readAppReleaseEvidence})};
 }

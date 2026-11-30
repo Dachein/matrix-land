@@ -33,6 +33,15 @@ it('data map route round-trips as an independent workspace destination',()=>{
  assert.equal(navKeyForRoute(route),'data-map');
 });
 
+it('opens a private observation reference and its feedback through stable deep links',()=>{
+ const id='00000000-0000-4000-8000-000000000001';
+ const map={page:'data-map',ref:`ml:v1:release_observation:${id}`};
+ const feedback={page:'improvements',signalId:id};
+ for(const route of [map,feedback,{...feedback,candidateId:id}])assert.deepEqual(parsePortalRoute(portalRoutePath(route)),route);
+ assert.deepEqual(parsePortalRoute('/data-map?ref=https%3A%2F%2Fexample.test'),{page:'data-map'});
+ assert.deepEqual(parsePortalRoute(portalRoutePath(map)+'&ref=ml:v1:app:a'),{page:'data-map'});
+});
+
 
 it("administration plugins route is independent of optional models",()=>{
  assert.deepEqual(parsePortalRoute("/admin/plugins"),{page:"admin-plugins"});

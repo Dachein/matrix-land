@@ -1,6 +1,7 @@
 import type {deliveryZhCN} from './resources.delivery.zh-CN';
 export const deliveryEn: Record<keyof typeof deliveryZhCN,string> = {
  releaseTitle:"Release observations",
+ releaseMap:"Open in data map",
  releaseHelp:"Link an accepted delivery to a published Apps version and record what you observed after release.",
  releaseNeedsAcceptance:"Accept a delivery to record an observation.",
  releaseCheck:"Check published version",

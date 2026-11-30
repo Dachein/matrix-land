@@ -11,7 +11,8 @@ import {
   ArrowRightLeft,
   BookOpen,
   Power,
-  PanelRight
+  PanelRight,
+  Map
 } from "lucide-react";
 import { CopyForAgentButton } from "../../../../../src/portal/components/WorkspaceAgentHandoff";
 import {
@@ -26,6 +27,9 @@ import {
   canUpdateKnowledgeServiceInfo
 } from "../../../../../src/portal/knowledge/utils";
 import { knowledgeDisplayPath, ContextAction } from "./knowledgePresentation";
+import { objectRef } from '../../../../../src/shared/dataMap';
+import { mapCoordinate } from '../../../../../src/shared/privateMapCursor';
+import { portalRoutePath } from '../../routing/portalRoutes';
 
 export function PortalKnowledgeContextMenu({ controller }: { controller: Controller }) {
   const { locale, t } = useI18n();
@@ -40,7 +44,7 @@ export function PortalKnowledgeContextMenu({ controller }: { controller: Control
       className="portal-knowledge-context-menu"
       onClick={(event) => event.stopPropagation()}
       role="menu"
-      style={{ left: controller.contextMenu.x, top: controller.contextMenu.y }}
+      style={{ left: controller.contextMenu.x, top: controller.contextMenu.y, maxHeight: `calc(100dvh - ${controller.contextMenu.y + 8}px)`, overflowY: 'auto' }}
     >
       {!propertiesOnly && (
         isMyFolder ? (
@@ -73,6 +77,8 @@ export function PortalKnowledgeContextMenu({ controller }: { controller: Control
           </>
         )
       )}
+      {!propertiesOnly&&mapCoordinate.test(item.id)&&<ContextAction icon={<Map size={15} />} label={t('map.openKnowledgeInMap')}
+        onClick={()=>window.location.assign(portalRoutePath({page:'data-map',ref:objectRef({kind:'knowledge_object',id:item.id})}))} />}
       {isMyFolder && <ContextAction icon={<PanelRight size={15} />} label={t(item.kind === "folder" && !item.parentPath ? "knowledge.knowledgeBaseSettings" : "knowledge.more")} onClick={() => controller.openItemProperties(item)} />}
       {!propertiesOnly && !isMyFolder && canDeleteKnowledgeItem(item) && <ContextAction icon={<Trash2 size={15} />} label={t("knowledge.delete")} onClick={() => controller.openDeleteDialog(item)} tone="danger" />}
     </div>

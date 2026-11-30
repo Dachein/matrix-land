@@ -2,6 +2,20 @@ import { missingConfiguration } from "../../../../../src/shared/requiredConfigur
 import { FOLDER_EDIT_SCOPE_HEADER } from "../../../../../src/shared/mateFolderEditing.ts";
 import { authWorkerUrl, readString } from "../../http.ts";
 import { type Env, HttpError, type Principal } from "../../types.ts";
+import { assertKnowledgeMapPath, knowledgeMapOrigin, readMapKnowledgeBody } from '../../../../../functions/api/dataMap/knowledge.ts';
+
+export async function callKnowledgeMapWorker(env: Env, principal: Principal, path: string) {
+  assertKnowledgeMapPath(path);
+  knowledgeMapOrigin(env.KNOWLEDGE_WORKER_URL?.trim());
+  try {
+    return await readMapKnowledgeBody(await callKnowledgeWorker(env, principal, path, {
+      scopes: ['workspace:knowledge:read'], toolName: 'data_map_read', boundedRead: true
+    }));
+  } catch (error) {
+    if (error instanceof Error && 'status' in error) throw error;
+    throw new HttpError(502, 'data_map_knowledge_source_unavailable');
+  }
+}
 
 // Forward Knowledge calls with resource-scoped credentials and the existing folder edit boundary.
 export async function callKnowledgeWorkerJson(
@@ -63,9 +77,11 @@ async function callKnowledgeWorker(
     scopes: string[];
     toolName: string;
     toolAlias?: string;
+    boundedRead?: boolean;
   }
 ) {
   const baseUrl = (env.KNOWLEDGE_WORKER_URL?.trim() || missingConfiguration("KNOWLEDGE_WORKER_URL")).replace(/\/+$/, "");
+  const transport = options.boundedRead ? {signal: AbortSignal.timeout(8000), redirect: 'error' as const} : undefined;
   const headers: Record<string, string> = {
     Accept: "application/json",
     "x-workspace-source-channel": "mcp"
@@ -95,7 +111,7 @@ async function callKnowledgeWorker(
     if (principal.department) headers["x-workspace-department-name"] = principal.department;
     if (principal.departmentPath?.length) headers["x-workspace-department-path"] = JSON.stringify(principal.departmentPath);
   } else {
-    headers.Authorization = `Bearer ${await mintKnowledgeResourceToken(env, principal, options.scopes, options.toolName, options.toolAlias)}`;
+    headers.Authorization = `Bearer ${await mintKnowledgeResourceToken(env, principal, options.scopes, options.toolName, options.toolAlias, transport)}`;
   }
 
   const requestBody: BodyInit | undefined = options.body instanceof FormData
@@ -107,11 +123,12 @@ async function callKnowledgeWorker(
   return fetch(`${baseUrl}${path}`, {
     method: options.method ?? "GET",
     headers,
-    body: requestBody
+    body: requestBody,
+    ...transport
   });
 }
 
-async function mintKnowledgeResourceToken(env: Env, principal: Principal, scopes: string[], toolName: string, toolAlias?: string) {
+async function mintKnowledgeResourceToken(env: Env, principal: Principal, scopes: string[], toolName: string, toolAlias?: string, transport?: Pick<RequestInit, 'signal'|'redirect'>) {
   // Runtime calls are authenticated at the internal bridge and have no OAuth
   // connection ID. Auth requires its service credential for delegated user minting.
   const runtimeService = principal.runtimeService === true;
@@ -123,6 +140,7 @@ async function mintKnowledgeResourceToken(env: Env, principal: Principal, scopes
   }
   const audience = (env.KNOWLEDGE_PUBLIC_URL?.trim() || env.KNOWLEDGE_WORKER_URL?.trim() || missingConfiguration("KNOWLEDGE_WORKER_URL")).replace(/\/+$/, "");
   const response = await fetch(`${authWorkerUrl(env)}/v1/resource-tokens/mint`, {
+    ...transport,
     method: "POST",
     headers: {
       Authorization: `Bearer ${mintToken}`,

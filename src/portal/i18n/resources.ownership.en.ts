@@ -22,5 +22,6 @@ export const ownershipEn: Record<keyof typeof ownershipZhCN, string> = {
   "apps.ownership.syncPending": "The transfer is saved and permissions are synchronizing. Further changes are temporarily blocked. Refresh shortly.",
   "apps.ownership.conflict": "The request or Owner has changed. Refresh and try again.",
   "apps.ownership.denied": "Only the current Owner or an authorized administrator can perform this action.",
-  "apps.ownership.failed": "Completion could not be confirmed. Refresh the transfer status before retrying."
+  "apps.ownership.failed": "Completion could not be confirmed. Refresh the transfer status before retrying.",
+  "apps.ownership.loadFailed": "Ownership requests could not be loaded. Refresh to try again."
 } as const;

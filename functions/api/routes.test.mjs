@@ -290,6 +290,26 @@ describe("api route dispatcher", () => {
     assert.deepEqual(calls, [["token"], ["proxy", "apps/apps/app%201/handoff-link"], ["proxy", "apps/apps"]]);
   });
 
+  it("keeps Apps service collections ahead of catalog app IDs", async () => {
+    const paths = ["apps", "skills", "resources", "mates", "inventory", "owner-transfers", "hub-access", "mcp-apps", "mate-templates", "public-apps", "health"];
+    const calls = [];
+    const services = {
+      appsProxyApi: {
+        async proxyAppsWorkerRequest(_context, path) {
+          calls.push(path);
+          return new Response("proxied");
+        }
+      },
+      readModelsApi: { async getApp() { throw new Error("service endpoint mistaken for catalog app"); } }
+    };
+    for (const endpoint of paths) {
+      const path = `apps/${endpoint}`;
+      const response = await dispatchApiRoute(makeContext("GET", path), services, path);
+      assert.equal(await response.text(), "proxied");
+    }
+    assert.deepEqual(calls, paths.map(endpoint => `apps/${endpoint}`));
+  });
+
   it("decodes publication asset ids before calling the asset service", async () => {
     const calls = [];
     const services = {

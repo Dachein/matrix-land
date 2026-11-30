@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Button } from '../../../../src/portal/components/Button';
 import { FeedbackNotice } from '../../../../src/portal/components/FeedbackNotice';
+import { FormField, TextInput } from '../../../../src/portal/components/FormField';
 import { useI18n } from '../../../../src/portal/i18n';
 import type { PortalCatalog } from '../../../../src/shared/types';
 import { PortalAdminBackups } from './PortalAdminBackups';
@@ -26,7 +27,22 @@ export function PortalInstallation({catalog}:{catalog:PortalCatalog}) {
  <section><h2>{zh?'登录验收':'Sign-in acceptance'}</h2><p>{zh?'当前管理员会话已通过身份服务验证。':'The identity service verified this administrator session.'}</p>{status.entraConfigured&&<><p>{zh?'首次使用 Microsoft 登录前，先在当前已验证邮箱账号上绑定身份；绑定不会按姓名或邮箱前缀合并账号。':'Link Microsoft to your verified email account before using Microsoft sign-in. Names and email prefixes do not merge accounts.'}</p><a href="/auth/login?link=1&redirect=%2Fadmin%2Foperations">{zh?'绑定 / 验证 Microsoft 登录 →':'Link / verify Microsoft sign-in →'}</a></>}</section>
  <section><h2>{zh?'模型调用验收':'Model acceptance'}</h2>{status.modules.includes('models')?<><p>{zh?'从云端发起一次真实请求，最多输出 16 个 token。测试使用 5 分钟有效、预算上限 $0.05 的临时密钥，结束后立即撤销。':'Send one real request from the cloud, with at most 16 output tokens. A temporary key expires in 5 minutes, has a $0.05 budget, and is revoked after the test.'}</p><Button onClick={()=>void testModel()} disabled={busy} variant="primary">{zh?'运行模型验证':'Test model'}</Button></>:<p>{zh?'此实例未启用模型服务。':'Model services are disabled.'}</p>}</section>
  <section><h2>{zh?'验收记录':'Acceptance receipts'}</h2>{status.receipts.length?<ul>{status.receipts.map((receipt,index)=><li key={`${receipt.startedAt}-${index}`}><strong>{receipt.kind==='model-call'?(zh?'模型调用':'Model call'):(zh?'Microsoft 登录':'Microsoft sign-in')}</strong><span>{receipt.status==='passed'?(zh?'通过':'Passed'):receipt.status==='running'?(zh?'进行中':'Running'):(zh?'未通过':'Failed')} · {new Date(receipt.startedAt).toLocaleString(locale)}</span>{receipt.status==='failed'&&<small>{receipt.detail}</small>}</li>)}</ul>:<p>{zh?'尚无本版本的验收记录。':'No acceptance receipts for this release yet.'}</p>}</section></div>
- {owner&&<section className="workspace-ownership-transfer"><h2>{zh?'移交工作区所有权':'Transfer workspace ownership'}</h2>{!transfer?<Button variant="secondary" onClick={()=>setTransfer(true)}>{zh?'准备移交':'Prepare transfer'}</Button>:<form onSubmit={transferOwner}><p>{zh?'接收者必须已有激活的账号。移交后，新的所有者可管理所有管理员；你会保留管理员角色。':'The recipient must have an active account. They become the owner; you retain the administrator role.'}</p><label>{zh?'接收者用户 ID':'Recipient user ID'}<input value={target} onChange={event=>setTarget(event.target.value)} required /></label><label><input type="checkbox" required />{zh?'我确认将所有权交给此账号。':'I confirm this ownership transfer.'}</label><Button variant="primary" type="submit" disabled={busy}>{zh?'确认移交':'Confirm transfer'}</Button><Button variant="secondary" onClick={()=>setTransfer(false)}>{zh?'取消':'Cancel'}</Button></form>}</section>}
+ {owner && <section className="workspace-ownership-transfer">
+   <h2>{zh ? '移交工作区所有权' : 'Transfer workspace ownership'}</h2>
+   {!transfer ? <Button variant="secondary" onClick={() => setTransfer(true)}>{zh ? '准备移交' : 'Prepare transfer'}</Button> : (
+     <form onSubmit={transferOwner}>
+       <p>{zh ? '接收者必须已有激活的账号。移交后，新的所有者可管理所有管理员；你会保留管理员角色。' : 'The recipient must have an active account. They become the owner; you retain the administrator role.'}</p>
+       <FormField label={zh ? '接收者用户 ID' : 'Recipient user ID'} required>
+         <TextInput value={target} onChange={event => setTarget(event.target.value)} />
+       </FormField>
+       <label className="workspace-ownership-confirmation"><input type="checkbox" required />{zh ? '我确认将所有权交给此账号。' : 'I confirm this ownership transfer.'}</label>
+       <div className="workspace-ownership-actions">
+         <Button variant="primary" type="submit" disabled={busy}>{zh ? '确认移交' : 'Confirm transfer'}</Button>
+         <Button variant="secondary" onClick={() => setTransfer(false)}>{zh ? '取消' : 'Cancel'}</Button>
+       </div>
+     </form>
+   )}
+ </section>}
  {status.modules.includes('operations')&&<PortalAdminBackups catalog={catalog}/>}
  </>}
  </div>;

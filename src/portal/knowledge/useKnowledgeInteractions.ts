@@ -64,6 +64,7 @@ export function useKnowledgeInteractions({ tree, selectedItem, navigableItems, v
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
         closeMenu();
+        contextMenu.anchor?.focus({ preventScroll: true });
       }
     };
     window.addEventListener("click", closeMenu);
@@ -129,28 +130,26 @@ export function useKnowledgeInteractions({ tree, selectedItem, navigableItems, v
     }
   }
 
-  function openItemMenu(item: KnowledgeItem, x: number, y: number, propertiesOnly = false) {
-    const menuWidth = 188;
-    const menuHeight = 220;
+  function openItemMenu(menu: KnowledgeContextMenu) {
+    const { item } = menu;
     setSelectedId(item.id);
-    setContextMenu({
-      item,
-      propertiesOnly,
-      x: Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8)),
-      y: Math.max(8, Math.min(y, window.innerHeight - menuHeight - 8))
-    });
+    setContextMenu(menu);
   }
 
   function showItemMenu(item: KnowledgeItem, event: MouseEvent<HTMLElement>) {
     event.preventDefault();
     event.stopPropagation();
-    openItemMenu(item, event.clientX, event.clientY);
+    if (event.type === "click") {
+      openItemMenu({ item, anchor: event.currentTarget, keyboard: event.detail === 0 });
+    } else {
+      openItemMenu({ item, point: { x: event.clientX, y: event.clientY } });
+    }
   }
 
   function showCurrentFolderMenu(item: KnowledgeItem, event: MouseEvent<HTMLElement>) {
     event.preventDefault();
     event.stopPropagation();
-    openItemMenu(item, event.clientX, event.clientY, true);
+    openItemMenu({ item, propertiesOnly: true, anchor: event.currentTarget, keyboard: event.detail === 0 });
   }
 
   function focusKnowledgeItem(itemId: string) {
@@ -210,7 +209,7 @@ export function useKnowledgeInteractions({ tree, selectedItem, navigableItems, v
     const { clientX, clientY } = event;
     longPressTimerRef.current = window.setTimeout(() => {
       suppressNextOpenRef.current = true;
-      openItemMenu(item, clientX, clientY);
+      openItemMenu({ item, point: { x: clientX, y: clientY } });
     }, 520);
   }
 

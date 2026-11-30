@@ -1,8 +1,10 @@
 import { PageHeading } from "../../../../src/portal/components/PageHeading";
 import { FeedbackNotice } from "../../../../src/portal/components/FeedbackNotice";
-import { Activity, DatabaseBackup, Plus, RefreshCw, Server, ShieldAlert, Wifi } from "lucide-react";
+import { Activity, DatabaseBackup, Plus, RefreshCw, Server, ShieldAlert, Wifi, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Button } from "../../../../src/portal/components/Button";
+import { FormField, TextInput } from "../../../../src/portal/components/FormField";
+import { ModalShell } from "../../../../src/portal/components/ModalShell";
 import { WorkspaceListbox } from "../../../../src/portal/components/WorkspaceListbox";
 import { useI18n } from "../../../../src/portal/i18n";
 import { assignBackupNode, createBackupNode, getAdminBackups, retryBackup, runBackupNow, testBackupNode, type AdminBackupPayload } from "../../../../src/portal/studio/backupApi";
@@ -38,7 +40,13 @@ export function PortalAdminBackups({ catalog }: { catalog: PortalCatalog }) {
         ><p>{t("backup.admin.subtitle")}</p></PageHeading>
     <p className="portal-admin-scope">{t("portal.admin.scopeGlobal")}</p><div className="backupAdminMetrics"><Metric label={t("backup.admin.enabledApps")} value={loading || error ? "-" : summary.enabled} /><Metric label={t("backup.admin.unassigned")} value={loading || error ? "-" : summary.unassigned} /><Metric label={t("backup.admin.running")} value={loading || error ? "-" : summary.running} /><Metric label={t("backup.admin.failed")} value={loading || error ? "-" : summary.failed} /></div>
     {summary.unassigned > 0 && <div className="portal-admin-notice"><strong>{t("backup.admin.setupTitle")}</strong><p>{t("backup.admin.setupHelp")}</p><small>{t("backup.admin.archiveOnly")}</small></div>}
-    <div className="backupAdminTabs" role="tablist"><button aria-selected={tab === "apps"} className={tab === "apps" ? "active" : ""} onClick={() => setTab("apps")} role="tab" type="button"><DatabaseBackup size={16} />{t("backup.admin.appsTab")}</button><button aria-selected={tab === "tasks"} className={tab === "tasks" ? "active" : ""} onClick={() => setTab("tasks")} role="tab" type="button"><Activity size={16} />{t("backup.admin.tasksTab")}</button><Button iconBefore={<RefreshCw size={14} />} onClick={() => void load()} size="compact" variant="secondary">{t("backup.admin.refresh")}</Button></div>
+    <div className="backupAdminToolbar">
+      <div className="backupAdminTabs" role="tablist">
+        <button aria-selected={tab === "apps"} className={tab === "apps" ? "active" : ""} onClick={() => setTab("apps")} role="tab" type="button"><DatabaseBackup size={16} />{t("backup.admin.appsTab")}</button>
+        <button aria-selected={tab === "tasks"} className={tab === "tasks" ? "active" : ""} onClick={() => setTab("tasks")} role="tab" type="button"><Activity size={16} />{t("backup.admin.tasksTab")}</button>
+      </div>
+      <Button iconBefore={<RefreshCw size={14} />} onClick={() => void load()} size="compact" variant="secondary">{t("backup.admin.refresh")}</Button>
+    </div>
     {error && <div className="backupAdminError" role="alert"><ShieldAlert size={16} />{error}</div>}
     {tab === "apps" ? <section className="backupAdminPanel"><header><div><h2>{t("backup.admin.appsTitle")}</h2><p>{t("backup.admin.appsHelp")}</p></div><span>{data.nodes.length} {t("backup.admin.nodes")}</span></header><div className="backupAdminTableWrap"><table><thead><tr><th>{t("backup.admin.app")}</th><th>{t("backup.admin.sources")}</th><th>{t("backup.admin.schedule")}</th><th>{t("backup.admin.node")}</th><th>{t("backup.admin.lastRun")}</th><th>{t("backup.admin.action")}</th></tr></thead><tbody>{data.apps.map((app) => <tr key={app.appId}><td><strong>{app.appName}</strong><small>{app.appCode}</small></td><td>{app.resourceTypes.map((value) => value.toUpperCase()).join(" + ")}</td><td>{t(`backup.frequency.${app.policy.frequency}`)} · {app.policy.scheduleTime}</td><td><WorkspaceListbox
       ariaLabel={t("backup.admin.node")}
@@ -65,6 +73,56 @@ export function PortalAdminBackups({ catalog }: { catalog: PortalCatalog }) {
 
 function Metric({ label, value }: { label: string; value: number | string }) { return <div><span>{label}</span><strong>{value}</strong></div>; }
 function NodeCard({ busy, node, onTest, t }: { busy: string; node: AppsBackupNode; onTest: () => Promise<void>; t: ReturnType<typeof useI18n>["t"] }) { return <article><span className="backupNodeIcon"><Server size={17} /></span><div><strong>{node.name}{node.isDefault && <em>{t("backup.admin.default")}</em>}</strong><small>sftp://{node.username}@{node.host}:{node.port}{node.remotePath}</small></div><span className={node.lastTestStatus === "reachable" ? "reachable" : ""}>{node.lastTestStatus ? t(`backup.nodeTest.${node.lastTestStatus}`) : t("backup.nodeTest.untested")}{node.lastTestLatencyMs !== undefined ? ` · ${node.lastTestLatencyMs} ms` : ""}</span><Button disabled={busy === `test-${node.id}`} iconBefore={<Wifi size={14} />} onClick={() => void onTest()} size="compact" variant="secondary">{t("backup.admin.ping")}</Button></article>; }
-function NodeForm({ error, onClose, onSubmit, t }: { error: string; onClose: () => void; onSubmit: (input: Record<string, unknown>) => Promise<void>; t: ReturnType<typeof useI18n>["t"] }) { const [form, setForm] = useState({ name: "", host: "", port: 22, username: "", password: "", hostKeyFingerprint: "", remotePath: "/backups", isDefault: false }); const [saving, setSaving] = useState(false); async function submit(event: FormEvent) { event.preventDefault(); setSaving(true); try { await onSubmit(form); } finally { setSaving(false); } } return <div className="backupNodeModal" role="presentation"><form aria-label={t("backup.nodeForm.title")} aria-modal="true" onSubmit={submit} role="dialog"><header><div><h2>{t("backup.nodeForm.title")}</h2><p>{t("backup.nodeForm.help")}</p></div><button aria-label={t("common.close")} onClick={onClose} type="button">×</button></header><div className="backupNodeFormGrid"><Field label={t("backup.nodeForm.name")} onChange={(value) => setForm({ ...form, name: value })} value={form.name} /><Field label={t("backup.nodeForm.host")} onChange={(value) => setForm({ ...form, host: value })} value={form.host} /><Field label={t("backup.nodeForm.port")} onChange={(value) => setForm({ ...form, port: Number(value) })} type="number" value={String(form.port)} /><Field label={t("backup.nodeForm.username")} onChange={(value) => setForm({ ...form, username: value })} value={form.username} /><Field label={t("backup.nodeForm.password")} onChange={(value) => setForm({ ...form, password: value })} type="password" value={form.password} /><Field label={t("backup.nodeForm.fingerprint")} onChange={(value) => setForm({ ...form, hostKeyFingerprint: value })} value={form.hostKeyFingerprint} /><Field label={t("backup.nodeForm.path")} onChange={(value) => setForm({ ...form, remotePath: value })} value={form.remotePath} /></div><label className="backupNodeDefault"><input checked={form.isDefault} onChange={(event) => setForm({ ...form, isDefault: event.target.checked })} type="checkbox" />{t("backup.nodeForm.default")}</label><p className="portal-admin-help">{t("backup.admin.defaultHelp")}</p><p className="portal-admin-help">{t("backup.nodeForm.fingerprintHelp")}</p>{error && <FeedbackNotice tone="error">{error}</FeedbackNotice>}<footer><Button onClick={onClose} variant="secondary">{t("backup.nodeForm.cancel")}</Button><Button disabled={saving} type="submit" variant="primary">{saving ? t("backup.nodeForm.saving") : t("backup.nodeForm.create")}</Button></footer></form></div>; }
-function Field({ label, onChange, type = "text", value }: { label: string; onChange: (value: string) => void; type?: string; value: string }) { return <label><span>{label}</span><input onChange={(event) => onChange(event.target.value)} required type={type} value={value} /></label>; }
+function NodeForm({ error, onClose, onSubmit, t }: {
+  error: string;
+  onClose: () => void;
+  onSubmit: (input: Record<string, unknown>) => Promise<void>;
+  t: ReturnType<typeof useI18n>["t"];
+}) {
+  const [form, setForm] = useState({ name: "", host: "", port: 22, username: "", password: "", hostKeyFingerprint: "", remotePath: "/backups", isDefault: false });
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try { await onSubmit(form); } finally { setSaving(false); }
+  }
+
+  return (
+    <ModalShell
+      ariaLabel={t("backup.nodeForm.title")}
+      dismissOnOverlay={false}
+      header={<div><h2>{t("backup.nodeForm.title")}</h2><p>{t("backup.nodeForm.help")}</p></div>}
+      headerActions={<Button aria-label={t("common.close")} onClick={onClose} variant="icon"><X size={18} /></Button>}
+      headerClassName="backupNodeDialogHeader"
+      manageFocus
+      modalClassName="backupNodeDialog"
+      onClose={onClose}
+      overlayClassName="backupNodeModal"
+    >
+      <form onSubmit={submit}>
+        <div className="backupNodeFormGrid">
+          <Field label={t("backup.nodeForm.name")} onChange={(value) => setForm({ ...form, name: value })} value={form.name} />
+          <Field label={t("backup.nodeForm.host")} onChange={(value) => setForm({ ...form, host: value })} value={form.host} />
+          <Field label={t("backup.nodeForm.port")} onChange={(value) => setForm({ ...form, port: Number(value) })} type="number" value={String(form.port)} />
+          <Field label={t("backup.nodeForm.username")} onChange={(value) => setForm({ ...form, username: value })} value={form.username} />
+          <Field label={t("backup.nodeForm.password")} onChange={(value) => setForm({ ...form, password: value })} type="password" value={form.password} />
+          <Field label={t("backup.nodeForm.fingerprint")} onChange={(value) => setForm({ ...form, hostKeyFingerprint: value })} value={form.hostKeyFingerprint} />
+          <Field label={t("backup.nodeForm.path")} onChange={(value) => setForm({ ...form, remotePath: value })} value={form.remotePath} />
+        </div>
+        <label className="backupNodeDefault"><input checked={form.isDefault} onChange={(event) => setForm({ ...form, isDefault: event.target.checked })} type="checkbox" />{t("backup.nodeForm.default")}</label>
+        <p className="portal-admin-help">{t("backup.admin.defaultHelp")}</p>
+        <p className="portal-admin-help">{t("backup.nodeForm.fingerprintHelp")}</p>
+        {error && <FeedbackNotice tone="error">{error}</FeedbackNotice>}
+        <footer>
+          <Button onClick={onClose} variant="secondary">{t("backup.nodeForm.cancel")}</Button>
+          <Button disabled={saving} type="submit" variant="primary">{saving ? t("backup.nodeForm.saving") : t("backup.nodeForm.create")}</Button>
+        </footer>
+      </form>
+    </ModalShell>
+  );
+}
+function Field({ label, onChange, type = "text", value }: { label: string; onChange: (value: string) => void; type?: string; value: string }) {
+  return <FormField label={label} required><TextInput onChange={event => onChange(event.target.value)} type={type} value={value} /></FormField>;
+}
 function formatBytes(value: number) { if (value < 1024) return `${value} B`; if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KB`; if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MB`; return `${(value / 1024 ** 3).toFixed(1)} GB`; }

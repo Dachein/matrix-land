@@ -36,14 +36,22 @@
   text-transform: uppercase;
 }
 
-.backupAdminTabs {
+.backupAdminToolbar {
   display: flex;
-  align-items: stretch;
-  gap: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--portal-space-2);
   border-bottom: 1px solid var(--portal-line-strong);
 }
 
-.backupAdminTabs > button:not(.secondaryButton) {
+.backupAdminTabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+.backupAdminTabs > button {
   display: inline-flex;
   align-items: center;
   gap: var(--portal-space-2);
@@ -53,7 +61,7 @@
   border-bottom: 3px solid transparent;
   border-radius: var(--portal-radius-structural);
   background: transparent;
-  padding: 0 var(--portal-space-4);
+  padding: 0 var(--portal-space-3);
   color: var(--portal-muted);
   font-weight: var(--fw-weight-strong);
 }
@@ -64,8 +72,8 @@
   color: var(--portal-blue);
 }
 
-.backupAdminTabs .secondaryButton {
-  margin: 3px 0 3px auto;
+.backupAdminToolbar > button {
+  margin-block: var(--portal-space-1);
 }
 
 .backupAdminPanel,
@@ -177,6 +185,7 @@
 .backupNodeRegistry article > div {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .backupNodeRegistry article small {
@@ -222,54 +231,36 @@
   padding: var(--portal-space-5);
 }
 
-.backupNodeModal form {
+.backupNodeDialog {
   max-height: calc(100dvh - 2 * var(--portal-space-5));
-  overflow-y: auto;
+  overflow: auto;
   width: min(640px, 100%);
   border: 1px solid var(--portal-line-strong);
   border-radius: var(--portal-radius-control);
   background: var(--portal-paper);
   box-shadow: var(--portal-shadow-float);
   padding: var(--portal-space-6);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 
-.backupNodeModal header,
-.backupNodeModal footer {
+.backupNodeDialogHeader,
+.backupNodeDialog footer {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--portal-space-3);
 }
 
-.backupNodeModal header > button {
-  border: 0;
-  background: transparent;
-  color: var(--portal-muted);
-  font-size: var(--fw-text-section);
+.backupNodeDialogHeader > button {
+  flex: none;
 }
 
 .backupNodeFormGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--portal-space-3);
   margin: var(--portal-space-5) 0;
-}
-
-.backupNodeFormGrid label {
-  display: grid;
-  gap: var(--portal-space-2);
-  color: var(--portal-muted);
-  font-size: var(--portal-type-ui);
-  font-weight: var(--fw-weight-strong);
-}
-
-.backupNodeFormGrid input {
-  height: 39px;
-  border: 1px solid var(--portal-line-strong);
-  border-radius: var(--portal-radius-control);
-  background: var(--portal-paper);
-  color: var(--portal-ink);
-  padding: 0 var(--portal-space-3);
 }
 
 .backupNodeDefault {
@@ -279,7 +270,8 @@
   margin-bottom: var(--portal-space-5);
 }
 
-.backupNodeModal footer {
+.backupNodeDialog footer {
+  flex-wrap: wrap;
   justify-content: flex-end;
 }
 
@@ -297,8 +289,12 @@
     border-top: 1px solid var(--portal-line);
   }
 
+  .backupNodeDialog {
+    padding: var(--portal-space-4);
+  }
+
   .backupNodeFormGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .backupNodeRegistry article {
